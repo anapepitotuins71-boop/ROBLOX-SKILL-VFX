@@ -382,7 +382,7 @@ function Efecto.crear(D, op)
 		local est = { marcos = {}, partes = partes }
 		actores[id] = est
 		local lista, marcos = {}, {}
-		local filo = A.arma and pieza("Part", { Size = V3(0.12, 4.6, 0.32), Color = C3(0.8, 0.82, 0.88), Material = Enum.Material.Metal, Reflectance = 0.25, Parent = raiz })
+		local filo = A.arma and pieza("Part", { Name = "Filo", Size = V3(0.12, 4.6, 0.32), Color = C3(0.8, 0.82, 0.88), Material = Enum.Material.Metal, Reflectance = 0.25, Parent = raiz })
 		local propios = {}
 		for m, p in partes do propios[m] = p.Color end
 		local celdas, nucleo = {}, {}
@@ -414,7 +414,7 @@ function Efecto.crear(D, op)
 			if not roto then
 				for _, x in extra do table.insert(lista, x[1]); table.insert(marcos, est.marcos[x[2]] * x[3]) end
 			end
-			if filo then table.insert(lista, filo); table.insert(marcos, est.marcos.bd * CF(0, -1.05, -2.2) * CFrame.Angles(math.rad(-82), 0, 0)) end
+			if filo then table.insert(lista, filo); table.insert(marcos, (est.marcos.abd or est.marcos.bd) * CF(0, -1.05, -2.2) * CFrame.Angles(math.rad(-82), 0, 0)) end
 			for _, q in telas do -- cada tramo sigue al anterior con retraso
 				local M = est.marcos[q.m]
 				local antes, atras = M * q.p, est.marcos.torso.LookVector * -1

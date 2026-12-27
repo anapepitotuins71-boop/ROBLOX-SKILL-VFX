@@ -161,6 +161,12 @@ for id, actor in D.actores do
 		local n = 0
 		for _, p in workspace.Efecto_avatar:GetChildren() do
 			if not p:IsA("BasePart") then continue end
+			if p.Name == "Filo" then -- espada sencilla: tiene que ir en la mano
+				assert(actor.arma, "espada que nadie ha pedido")
+				local mano = p.CFrame:PointToObjectSpace(abd * V3.new(0, -1.05, 0))
+				assert(math.abs(mano.X) < 0.4 and math.abs(mano.Z) < 0.4 and math.abs(mano.Y) < 2.6, "la espada no está en la mano")
+				continue
+			end
 			n += 1
 			local i = tonumber(p.Name:match("^Arma_(%d)$"))
 			assert(i and conArma and p:IsA("MeshPart") and p.Transparency == 0, "pieza ajena al avatar")

@@ -7,15 +7,25 @@ local aqui = debug.info(1, "s"):gsub('^%[string "', ""):gsub('"%]$', ""):gsub("[
 local V3 = roblox.Vector3
 local game = roblox.Instance.new("DataModel")
 local workspace = game:GetService("Workspace")
-local emitidas, movidas = 0, 0
+local emitidas, movidas, sinMallas = 0, 0, false
 roblox.implementMethod("ParticleEmitter", "Emit", function(_, n) assert(n >= 1 and n == math.floor(n), "Emit con " .. tostring(n)); emitidas += n end)
 roblox.implementMethod("WorldRoot", "BulkMoveTo", function(_, l, c) assert(#l == #c, "BulkMoveTo: listas distintas"); for i, p in l do assert(c[i].Position.Magnitude < 1e5, "posición disparada"); p.CFrame = c[i] end; movidas += #l end)
 roblox.implementMethod("AssetService", "CreateEditableMesh", function()
+	if sinMallas then return nil end
 	local m = { v = {}, t = 0, uv = 0 }
 	function m:AddVertex(p) table.insert(self.v, p); return #self.v end
 	function m:AddUV() self.uv += 1; return self.uv end
 	function m:AddTriangle(a, b, c) assert(self.v[a] and self.v[b] and self.v[c], "triángulo con vértice inexistente"); assert(a ~= b and b ~= c and a ~= c, "triángulo degenerado"); self.t += 1; return self.t end
 	function m:SetFaceUVs(_, l) assert(#l == 3) end
+	function m:AddColor(c, alfa)
+		assert(alfa == 1 and c.R >= 0 and c.R <= 1)
+		self.colores = (self.colores or 0) + 1
+		return self.colores
+	end
+	function m:SetFaceColors(f, l)
+		assert(f <= self.t and #l == 3)
+		for _, id in l do assert(id >= 1 and id <= self.colores) end
+	end
 	return m
 end)
 local mallas, triangulos = 0, 0
@@ -74,6 +84,11 @@ end
 print(string.format("%d marcos comparados con Blender (error máximo %.4f)", comparados, peor))
 local Lighting = game:GetService("Lighting")
 Lighting.ClockTime, Lighting.Brightness = 14, 2
+local function llevaArma(actor)
+	local piezas = actor.aspecto and actor.aspecto.piezas
+	local luz = piezas and piezas[#piezas]
+	return luz and luz[1] == (actor.articulado and "abd" or "bd") and luz[13] == 1 and luz[14] ~= nil
+end
 for _, calidad in { "Bajo", "Alto" } do
 	emitidas, movidas, mallas, triangulos = 0, 0, 0, 0
 	local gui = roblox.Instance.new("Folder")
@@ -83,6 +98,21 @@ for _, calidad in { "Bajo", "Alto" } do
 	local raiz = workspace:FindFirstChild("Efecto_" .. D.nombre)
 	local partes, luces, t0 = 0, 0, os.clock()
 	for _, d in raiz:GetDescendants() do if d:IsA("BasePart") then partes += 1 elseif d:IsA("Light") then luces += 1 end end
+	do
+		local agujas, armas = 0, 0
+		local esperadas, armados = 0, 0
+		for _, actor in D.actores do if llevaArma(actor) then armados += 1 end end
+		for _, c in D.capas do
+			if c.tipo == "cristales" and (c.n or 26) > 0 then
+				esperadas += math.max(1, math.round((c.n or 26) * (calidad == "Alto" and 1 or 0.375)))
+			end
+		end
+		for _, p in raiz:GetChildren() do
+			if p.Name == "Cristal" then assert(p:IsA("MeshPart")); agujas += 1 end
+			if p.Name:match("^Arma_") then armas += 1 end
+		end
+		assert(armas == 4 * armados and agujas == esperadas, "faltan armas o cristales")
+	end
 	for i = 0, math.floor(D.duracion * 30) do
 		local cf, f = e.paso(i / 30)
 		assert(cf.Position.Magnitude < 1e4 and f > 5 and f < 120, "cámara fuera de rango en " .. i / 30)
@@ -124,9 +154,85 @@ for id, actor in D.actores do
 	assert(rastro.Enabled and (copia.LeftLowerArm.CFrame * centro - f.abi * V3.new(0, -1.18, 0)).Magnitude < 0.001, "rastro fuera del puño")
 	e.paso(0.4)
 	assert(not rastro.Enabled, "rastro fuera del intervalo")
+	local conArma = llevaArma(actor)
+	for _, t in { 1.5, 3.4, 6.98 } do
+		e.paso(t)
+		local abd = Efecto._marcos(actor, t).abd
+		local n = 0
+		for _, p in workspace.Efecto_avatar:GetChildren() do
+			if not p:IsA("BasePart") then continue end
+			n += 1
+			local i = tonumber(p.Name:match("^Arma_(%d)$"))
+			assert(i and conArma and p:IsA("MeshPart") and p.Transparency == 0, "pieza ajena al avatar")
+			local piezas = actor.aspecto.piezas
+			local q = piezas[#piezas - 4 + i]
+			local cf = abd * roblox.CFrame.new(q[2], q[3], q[4], q[8], q[9], q[10], q[11])
+			assert((cf.Position - p.CFrame.Position).Magnitude + (cf.UpVector - p.CFrame.UpVector).Magnitude < 0.001, "arma descolgada de " .. id)
+			assert((p.Size - V3.new(q[5], q[6], q[7])).Magnitude < 0.001)
+		end
+		assert(n == (conArma and 4 or 0), "cantidad de piezas de arma en " .. id)
+	end
 	e.destruir()
+	if conArma then
+		sinMallas = true
+		e = Efecto.crear(datos, { [id] = modelo })
+		e.paso(1.5)
+		local mango = workspace.Efecto_avatar.Arma_1
+		assert(mango:IsA("Part") and mango.Size.Z < 0.3 and mango.Size.Y > 1.5, "mango de repuesto")
+		local mano = Efecto._marcos(actor, 1.5).abd * V3.new(0, -1, -0.05)
+		local agarre = mango.CFrame:PointToObjectSpace(mano)
+		assert(math.abs(agarre.Z) < 0.01 and math.abs(agarre.Y) < mango.Size.Y / 2, "agarre de repuesto")
+		e.destruir()
+		sinMallas = false
+	end
 	modelo:Destroy()
-	break
+end
+-- Dos brotes comparten un prisma. El segundo permanece en pie tras la rotura del primero.
+for _, repuesto in { false, true } do
+	sinMallas = repuesto
+	local datos, antes = table.clone(D), mallas
+	datos.nombre, datos.actores = "agujas", {}
+	datos.capas = {
+		{ tipo = "cristales", t = 0, pos = { 0, 0, 0 }, n = 1, rompe = 1 },
+		{ tipo = "cristales", t = 0.6, pos = { 20, 0, 0 }, n = 1 },
+	}
+	local e = Efecto.crear(datos, { calidad = "Alto" })
+	local p, b = table.unpack(workspace.Efecto_agujas:GetChildren())
+	assert(p:IsA(repuesto and "WedgePart" or "MeshPart") and p.ClassName == b.ClassName)
+	assert(mallas - antes == (repuesto and 0 or 1), "se duplicó la malla de cristal")
+	e.paso(0)
+	assert(p.Transparency == 1 and b.Transparency == 1)
+	e.paso(0.15)
+	if p.Transparency == 1 then p, b = b, p end
+	local rebote = p.Size.Y
+	e.paso(0.5)
+	assert(p.Transparency == 0 and b.Transparency == 1 and rebote > p.Size.Y, "brote sin rebote")
+	e.paso(1)
+	local tam, pos = p.Size.Y, p.CFrame.Position
+	e.paso(1.3)
+	assert(p.Transparency == 0 and p.Size.Y < tam * 0.55 and (p.CFrame.Position - pos).Magnitude > 0.5, "esquirla inmóvil")
+	e.paso(2.51)
+	assert(p.Transparency == 1 and b.Transparency == 0, "fin de esquirlas")
+	e.paso(0.9)
+	assert(p.Transparency == 0 and math.abs(p.Size.Y - tam) < 0.001, "vuelta al reposo")
+	e.destruir()
+	sinMallas = false
+end
+do
+	local datos, normal = table.clone(D), {}
+	datos.nombre, datos.actores, datos.duracion = "rocas", {}, 3
+	for _, escala in { 1, 4.4, 5 } do
+		datos.capas = { { tipo = "escombros", t = 0, n = 6, pos = { 0, 0, 0 }, vel = 10, tam = escala } }
+		local e = Efecto.crear(datos, { calidad = "Alto" })
+		e.paso(1.5)
+		for i, p in workspace.Efecto_rocas:GetChildren() do
+			normal[i] = normal[i] or p.Size
+			assert((p.Size - normal[i] * escala).Magnitude < 0.001, "tam de escombros")
+			assert(math.abs(p.CFrame.Position.Y - p.Size.X * 0.22) < 0.001, "apoyo de escombros")
+		end
+		assert(#normal == 6)
+		e.destruir()
+	end
 end
 -- Prueba aislada de las capas opcionales sin cambiar el contrato exportado.
 do

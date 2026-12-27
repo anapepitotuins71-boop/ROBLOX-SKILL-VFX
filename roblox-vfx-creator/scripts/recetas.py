@@ -290,8 +290,8 @@ def punto(p, m):
     B = _mm(_rot("z", p["giro"]), _rot("y", p["incl"])); T_ = _mm(B, _rot("z", p["tor"])); o = list(p["pos"]); mas = lambda a, b: [x + y for x, y in zip(a, b)]; to = mas(mas(o, _mv(B, (0, 0, -.35))), _mv(T_, (0, 0, .35)))
     if m == "torso": return mas(to, _mv(T_, (0, 0, .25)))
     if m == "cabeza": R = _mm(_mm(T_, _rot("z", p["cab"][1])), _rot("y", p["cab"][0])); return mas(mas(to, _mv(T_, (0, 0, 1))), _mv(R, (0, 0, .6)))
-    arma = m == "arma"; m = "abd" if arma else m; l = 0 if m[-1] == "i" else 1; sg = 1 - 2 * l; br = m[0] == "a" or m[0] == "b"; f, a = p[("b" if br else "p") + m[-1]]; M = _mm(_mm(T_ if br else B, _rot("y", -f)), _rot("x", a * sg)); c = mas(mas(to if br else o, _mv(T_ if br else B, (0, sg * (1.5 if br else .5), .5 if br else -1))), _mv(M, (0, 0, -.5 if br else -1)))
-    if arma: return mas(c, _mv(_mm(M, _rot("y", -p["cod"][l])), mas((.05, 0, -1.0), _mv(_rot("y", 145), (0, 0, 3.5)))))
+    m_, arma = m, m in ("arma", "punta"); m = "abd" if arma else m; l = 0 if m[-1] == "i" else 1; sg = 1 - 2 * l; br = m[0] == "a" or m[0] == "b"; f, a = p[("b" if br else "p") + m[-1]]; M = _mm(_mm(T_ if br else B, _rot("y", -f)), _rot("x", a * sg)); c = mas(mas(to if br else o, _mv(T_ if br else B, (0, sg * (1.5 if br else .5), .5 if br else -1))), _mv(M, (0, 0, -.5 if br else -1)))
+    if arma: return mas(c, _mv(_mm(M, _rot("y", -p["cod"][l])), mas((.05, 0, -1.0), _mv(_rot("y", 145), (0, 0, 5.4 if m_ == "punta" else 3.5)))))
     if m[:2] == "ab": return mas(c, _mv(_mm(M, _rot("y", -p["cod"][l])), (0, 0, -1.18)))
     if m[:2] == "pp": return mas(c, _mv(_mm(M, _rot("y", p["rod"][l])), (.2, 0, -.95)))
     return c
@@ -311,6 +311,20 @@ class _Pelea:
         n = max(1, round((t1 - t0) / .42)); L = []; v = lambda a, b, u: a + ((a if b is None else b) - a) * u
         for i in range(n + 1): u = i / n; t = t0 + (t1 - .012 - t0) * u; m = s.medio(t); L.append([round(t, 3), (m + v(dx, dx1, u), v(y, y1, u), v(z, z1, u)), (m, 0, v(alto, alto1, u)), fov, "corte" if i == 0 else ""])
         return L
+    def cruza(s, t, n, antes=None, z=None, **k):
+        """Las dos armas se cortan en el centro en el instante t. Devuelve la altura del cruce."""
+        for q, sg in zip(s.id, (1, -1)):
+            C = {**ART[n], **{a: list(v) if isinstance(v, tuple) else v for a, v in k.items()}, "giro": 0 if sg > 0 else 180}; C["pos"] = (0, 0, z or C["pos"][2]); F0 = punto(C, "arma"); s._corta(q, t); s._pon(q, t, {**C, "pos": (-F0[0], -F0[1], C["pos"][2])})
+        return F0[2]
+    def apoya_armas(s, clavadas=()):
+        """Ningún arma atraviesa el suelo: el brazo sube o se echa atrás hasta que la punta lo roza."""
+        for q in s.id:
+            for t, p in s.po[q] if s.armas.get(q) else []:
+                fondo = -.55 if any(abs(t - c) < .02 for c in clavadas) else .04  # clavada: solo se hunde la cabeza
+                p["bd"] = list(p["bd"]); p["cod"] = list(p["cod"]); paso = -3 if p["bd"][0] < 10 else 3
+                for _ in range(45):
+                    if punto(p, "punta")[2] >= fondo: break
+                    p["bd"][0] += paso
     def otro(s, q): return s.id[1] if q == s.id[0] else s.id[0]
     def _pon(s, q, t, p, auto=False):
         """auto = recuperación automática: desaparece si otra acción empieza antes de que llegue."""
@@ -329,7 +343,7 @@ class _Pelea:
         """q golpea en el instante t a su rival, esté donde esté. Devuelve la x en la que acaba el rival."""
         v = s.otro(q); s._corta(q, t - prepara); s._corta(v, t); P = s.ultima(v, t); pre, con, miembro, zona = ATAQUES[tipo]; miembro = "arma" if s.armas.get(q) and tipo in ("barrido", "tajo_alto") else miembro; ant = s.ultima(q, t); sg = 1 if P["pos"][0] >= ant["pos"][0] else -1; gi = 0 if sg > 0 else 180; aire = P["pos"][2] > 4.2
         if bloquea: P = {**ART["bloqueo"], "pos": P["pos"], "giro": P["giro"]}; s._pon(v, t - .06, P)
-        s._pon(v, t, P); ob = punto(P, zona) if not bloquea else [(a + b_) / 2 for a, b_ in zip(punto(P, "abi"), punto(P, "abd"))]; ob[0] -= sg * (.62 if zona == "cabeza" and not bloquea else .56); C = {k: (list(w) if isinstance(w, list) else w) for k, w in con.items()}; C["giro"] = gi; h = C["pos"][2] if not aire else P["pos"][2] + (.3 if tipo != "martillo" else 1.5); C["pos"] = (0, y, h); eje = "bd" if miembro == "arma" else ("b" if miembro[0] == "a" else "p") + miembro[-1]
+        s._pon(v, t, P); ob = punto(P, zona) if not bloquea else [(a + b_) / 2 for a, b_ in zip(punto(P, "abi"), punto(P, "abd"))]; ob[0] -= sg * (.40 if bloquea else .62 if zona == "cabeza" else .56); C = {k: (list(w) if isinstance(w, list) else w) for k, w in con.items()}; C["giro"] = gi; h = C["pos"][2] if not aire else P["pos"][2] + (.3 if tipo != "martillo" else 1.5); C["pos"] = (0, y, h); eje = "bd" if miembro == "arma" else ("b" if miembro[0] == "a" else "p") + miembro[-1]
         for _ in range(14):  # apunta: sube o baja el brazo (y un poco el cuerpo) hasta la altura del blanco
             e = ob[2] - punto(C, miembro)[2]; C[eje][0] = max(20, min(172, C[eje][0] + e * 13)); C["pos"] = (0, y, C["pos"][2] + e * (.10 if not aire else .5))
         F0 = punto(C, miembro); x = ob[0] - F0[0] + sg * (-.16 if tipo == "rodillazo" else .10); y = y + max(-1.6, min(1.6, ob[1] - F0[1])); C["pos"] = (x, y, C["pos"][2]); A = {**{k: (list(w) if isinstance(w, list) else w) for k, w in pre.items()}, "giro": gi}; A["pos"] = (x - sg * (1.25 + .4 * f), y, pre["pos"][2] if not aire else C["pos"][2] + (.2 if tipo != "gancho" else -1.2)); s._pon(q, t - .085, A)
@@ -339,13 +353,13 @@ class _Pelea:
         empuje = empuje if empuje is not None else (.5 if bloquea else .9 + 1.9 * f); n = reaccion or ("bloqueo" if bloquea else "encaja_cuerpo" if zona == "torso" else "encaja_arriba" if tipo == "gancho" else "encaja_cara_i" if tipo == "directo_i" else "encaja_cara"); R = ART[n]; px, py, pz = P["pos"]; hz = R["pos"][2] if not aire else pz
         s._pon(v, t + .042, {**R, "giro": P["giro"], "pos": (px + sg * (.62 if tipo == "rodillazo" else .32), py, hz)}); reaccion == "lanzado" or s._pon(v, t + .20, {**R, "giro": P["giro"], "incl": R["incl"] * .8, "pos": (px + sg * empuje, py, hz)}, True)
         if sigue: s._pon(v, t + .40, {**ART["guardia"], "giro": P["giro"], "pos": (px + sg * (empuje + .15), py, 2.66 if not aire else pz)}, True)
-        K = punto(C, miembro); s.golpe(t, q, (K[0] + sg * .1, K[2], K[1] - .55), f, marco); s.capa(q, "rastro", t=[t - .10, t + .07], de=[q, dict(arma="abd").get(miembro, miembro)], ancho=.42 + .25 * f)
+        K = punto(C, miembro); s.golpe(t, q, (K[0] + sg * .1, K[2], K[1] - .55), f, marco); s.capa(q, "rastro", t=[t - .10, t + .07], de=[q, dict(arma="abd").get(miembro, miembro)], ancho=.42 + .25 * f, **(dict(punto=[2.057, 0, -3.867]) if miembro == "arma" else {}))
         if not aire and empuje > 1.2 and not bloquea: s.capa(v, "humo", t=t + .05, pos=(px + sg * .5, 0, 0), radio=2.2, n=9, dura=.8, color=s.lu["humo"], vol=.3)
         return px + sg * (empuje + (.15 if sigue else 0))
     def suelo(s, t, q, x, f=1.0): s.golpe(t, q, (x, .6), f, True, sin_contacto=True); s.capa(q, "suelo_roto", t=t, pos=(x, 0, 0), radio=8 * f, fin=t + 3.2); s.capa(q, "escombros", t=t, pos=(x, 0, 0), n=int(44 * f), vel=15 * f); s.capa(q, "onda", t=t, pos=(x, 0, .15), radio=20 * f, dura=.8); s.capa(q, "humo", t=t, pos=(x, 0, 0), radio=8 * f, n=int(34 * f), dura=1.9, color=s.lu["humo"])
     def fin(s, d, cam, final="ninguno", t=None):
         for q in s.id: s.capa(q, "aura", t=[.25, d - .7], pos=(0, 0, 0), sigue=q, escala=.70, alfa=.26, vol=.7)
-        if final != "ninguno": s.c.append(dict(tipo="fondo", clase=final, t=t))
+        if final != "ninguno": s.c.append(dict(tipo="fondo", clase=final, t=t or [d * .45, d * .75]))
         s.c.append(dict(tipo="polvo", t=[0, d], n=120)); s.c.append(dict(tipo="niebla", t=[-2, d + 2], n=30, zona=[44, 16], alto=1.3, densidad=.55, pos=[0, 16, 0], color=s.lu["humo"])); return dict(duracion=d, estilo="anime", lugar=s.lu, actores=[dict(id=q, arma=s.armas.get(q, False), aspecto=LUCHADORES[q]["aspecto"], poses=sorted(s.po[q], key=lambda k: k[0])) for q in s.id], capas=s.c, camara=cam, sacudidas=s.sa, pausas=s.pa)
 
 
@@ -385,19 +399,22 @@ def duelo_geoda(p, final):
     for f, sg, y in ((a, -1, -1.4), (b, 1, 1.4)): f(0, "paso_i", sg * 8.2, y=y, **arr); f(.44, "paso_d", sg * 6.8, y=y * .8, **arr); f(.88, "paso_i", sg * 5.4, y=y * .5, **arr); f(1.24, "rodilla", sg * 4.7, 2.2, y=0, bd=(-52, 26), cod=(60, 20))
     for q, x in ((A, -7.4), (B, 7.4)): d.capa(q, "chispas", t=.30, pos=(x, -.2, .2), n=34, vel=6, vida=.6); d.capa(q, "chispas", t=.86, pos=(x * .78, -.2, .2), n=34, vel=6, vida=.6)
     # metal contra metal, dos veces, y pulso de fuerza
-    for f, sg in ((a, -1), (b, 1)): f(1.40, "tajo", sg * 4.0, tor=-60, bd=(60, 92), cod=(60, 50)); f(1.50, "tajo", sg * 3.3, tor=58, bd=(86, 34), cod=(30, 8)); f(1.60, "tajo", sg * 3.2, tor=64, bd=(88, 30), cod=(30, 6), incl=22); f(1.84, "tajo", sg * 3.9, tor=-40, bd=(120, 30), cod=(60, 70), incl=-6); f(1.98, "tajo", sg * 3.1, tor=30, bd=(92, 20), cod=(40, 6), incl=30); f(2.50, "tajo", sg * 2.9, 2.3, tor=34, bd=(92, 18), cod=(40, 14), incl=38)
-    d.golpe(1.50, A, (0, 3.2), .9, True, sin_contacto=True); d.golpe(1.98, B, (0, 3.6), .8, sin_contacto=True); d.capa(B, "chispas", t=2.2, pos=(0, -.5, 3.4), n=120, vel=10, vida=.6); d.sa.append([2.0, .12, .7])
+    for f, sg in ((a, -1), (b, 1)): f(1.40, "tajo", sg * 4.6, tor=-60, bd=(60, 92), cod=(60, 50))
+    z1 = d.cruza(1.50, "tajo", tor=40, bd=(86, 34), cod=(30, 8)); d.cruza(1.60, "tajo", tor=44, bd=(88, 34), cod=(30, 6), incl=20)
+    for f, sg in ((a, -1), (b, 1)): f(1.84, "tajo", sg * 5.0, tor=-40, bd=(120, 30), cod=(60, 70), incl=-6)
+    z2 = d.cruza(1.98, "tajo", tor=26, bd=(92, 22), cod=(40, 6), incl=24); d.cruza(2.50, "tajo", z=2.35, tor=30, bd=(94, 24), cod=(40, 12), incl=30)
+    d.golpe(1.50, A, (0, z1), .9, True, sin_contacto=True); d.golpe(1.98, B, (0, z2), .8, sin_contacto=True); d.capa(B, "chispas", t=2.2, pos=(0, -.5, z2), n=120, vel=10, vida=.6); d.sa.append([2.0, .12, .7])
     d.ataca(2.86, A, "patada", .7, empuje=2.4, sigue=True); d.ataca(3.40, A, "barrido", .85, empuje=1.6); d.ataca(3.92, B, "tajo_alto", .8, bloquea=True)
     # clava la maza: las vetas corren por el suelo hacia el rival
     x = d.ultima(B, 4.3)["pos"][0]; xa = d.ultima(A, 4.3)["pos"][0]; a(4.44, "tajo_alto" if "tajo_alto" in ART else "gritar", xa - 1.2, 3.0, bd=(170, 6), bi=(150, 24), cod=(60, 50), incl=-18); a(4.60, "palma", xa - .8, 2.1, incl=46, tor=10, bd=(58, 10), bi=(66, 20), cod=(20, 4), rod=(80, 60)); d.golpe(4.60, A, (xa + 1.6, .5), .85, sin_contacto=True); veta("suelo_roto", t=4.60, pos=(xa + 1.6, 0, 0), radio=8, fin=7.4)
     n_ = 4; [veta("cristales", t=4.66 + .09 * i, pos=(xa + 2.6 + (x - xa - 1.6) * i / (n_ - 1), .5 - .3 * (i % 2), 0), radio=1.3 + .55 * i, n=10 + 4 * i, alto=2.2 + 1.5 * i, rompe=5.86, sentido=.35) for i in range(n_)]
     b(4.86, "guardia", x + .2); b(4.98, "flotar", x + 1.8, 5.4, incl=-20); b(5.30, "flotar", x + 1.2, 7.6, y=-1.2, bd=(150, 40), bi=(120, 30), cod=(40, 40), tor=-40); a(5.2, "guardia", xa - .8); b(5.70, "flotar", x - .8, 6.2, y=-1.4, tor=-66, bd=(70, 90), cod=(50, 40)); b(5.86, "tajo", x - 1.8, 3.4, y=-1.0, tor=64, bd=(84, 34), cod=(30, 6), incl=30); d.capa(B, "estela", t=[5.5, 5.9], sigue=B); d.capa(B, "tajo", t=5.80, pos=(x - 2.4, -1.4, 3.2), radio=5.0, angulo=84, dura=.5)
-    d.golpe(5.88, B, (x - 1.6, 3.4), 1.0, True, sin_contacto=True); veta("chispas", t=5.88, pos=(x - 1, 0, 3), n=320, vel=24, vida=1.1); b(6.16, "guardia", x - 2.6); a(5.9, "bloqueo", xa - .8); a(6.1, "bloqueo", xa - 2.0)
+    K = punto(d.ultima(B, 5.86), "arma"); d.golpe(5.86, B, (K[0], max(1.2, K[2]), K[1] - .4), 1.0, True, sin_contacto=True); veta("chispas", t=5.86, pos=(x - 1, 0, 3), n=320, vel=24, vida=1.1); b(6.16, "guardia", x - 2.6); a(5.9, "bloqueo", xa - .8); a(6.1, "bloqueo", xa - 2.0)
     d.ataca(6.52, B, "cuerpo", .7, empuje=.8); d.ataca(6.98, B, "barrido", 1.25, empuje=3.6, reaccion="encaja_cuerpo", marco=True, sigue=False); m = d.ultima(A, 7.3)["pos"][0]
     d.suelo(7.02, B, m + 2.0, 1.3); d.capa(B, "escombros", t=7.02, pos=(m + 2, 0, 0), n=16, vel=18, tam=4.4); a(7.7, "rodilla", m - .5); b(7.5, "tajo", m + 5.6, tor=30, bd=(36, 60), cod=(20, 10)); b(8.2, "quieto", m + 5.8, bd=(-30, 14)); a(8.7, "rodilla", m - .6, 1.8)
     C = [[0, (-9.4, -7.0, .9), (-3.2, 0, 2.2), 46, "corte"], [.62, (-8.4, -7.2, .9), (-2.0, 0, 2.4), 46, ""], [.63, (0, -13.5, 1.4), (0, 0, 2.8), 44, "corte"], [1.44, (0, -10.6, 1.8), (0, 0, 3.0), 44, ""], [1.45, (.6, -6.8, 3.6), (0, 0, 3.4), 46, "corte"], [1.90, (-.4, -7.2, 3.4), (0, 0, 3.4), 46, ""], [1.91, (-5.4, -7.0, 2.0), (.2, 0, 3.4), 44, "corte"], [2.62, (-4.4, -6.6, 2.0), (.2, 0, 3.3), 42, ""]] + d.plano(2.63, 3.16, 2.4, -9.4, 1.4, 3.0, 44) + d.plano(3.17, 3.74, -2.0, -10.4, 2.6, 2.9, 45) + d.plano(3.75, 4.22, 3.2, -9.8, 1.2, 3.2, 45)
     C += [[4.23, (xa - 5.0, -6.4, 1.1), (xa + 2.0, 0, 2.8), 46, "corte"], [4.66, (xa - 4.4, -6.8, 1.2), (xa + 3.0, 0, 2.6), 47, ""], [4.67, ((xa + x) / 2, -14.5, 2.0), ((xa + x) / 2 + 1.0, 0, 4.2), 48, "corte"], [5.40, ((xa + x) / 2 + .6, -14.0, 3.0), ((xa + x) / 2 + 1.6, 0, 5.2), 48, ""], [5.41, (x + 5.0, -9.4, 7.2), (x - 1.4, 0, 4.6), 50, "corte"], [5.90, (x + 3.4, -9.4, 4.8), (x - 2.4, 0, 3.2), 48, ""], [6.26, (x + 2.0, -10.4, 3.2), (x - 3.6, 0, 3.0), 46, ""]] + d.plano(6.27, 6.80, 2.4, -8.8, 1.6, 2.9, 43) + d.plano(6.81, 7.10, -1.4, -9.0, 1.0, 3.0, 47)
-    C += [[7.11, (m + 2.6, -8.5, 17.0), (m + 2.0, 0, .5), 50, "corte"], [7.62, (m + 3.0, -10.0, 19.5), (m + 2.2, 0, .5), 52, ""], [7.63, (m + 8.6, -9.0, 1.8), (m + 1.8, 0, 2.8), 44, "corte"], [9.0, (m + 8.0, -10.5, 1.7), (m + 2.2, 0, 2.9), 44, ""]]; d.c.append(dict(tipo="caen", t=[0, 9.2], textura="estrella", n=70, tam=.16, cae=-.5, viento=.5, brilla=1.0, zona=[18, 8, 10], pos=[(xa + x) / 2 - 2, -1, 0], color=[1, .72, .35])); return d.fin(9.0, C, "ninguno")
+    C += [[7.11, (m + 2.6, -8.5, 17.0), (m + 2.0, 0, .5), 50, "corte"], [7.62, (m + 3.0, -10.0, 19.5), (m + 2.2, 0, .5), 52, ""], [7.63, (m + 8.6, -9.0, 1.8), (m + 1.8, 0, 2.8), 44, "corte"], [9.0, (m + 8.0, -10.5, 1.7), (m + 2.2, 0, 2.9), 44, ""]]; d.c.append(dict(tipo="caen", t=[0, 9.2], textura="estrella", n=70, tam=.16, cae=-.5, viento=.5, brilla=1.0, zona=[18, 8, 10], pos=[(xa + x) / 2 - 2, -1, 0], color=[1, .72, .35])); d.apoya_armas(clavadas=(4.60,)); return d.fin(9.0, C, "ninguno")
 
 
 def duelo_marea(p, final):
@@ -463,7 +480,7 @@ def montar(spec):
     r, pal = spec.get("receta", "ejecucion"), spec.get("paleta", "oro")
     fin = spec.get("final", "anillado")
     if r not in RECETAS: raise SystemExit(f"Receta desconocida: {r}. Hay: {', '.join(RECETAS)}")
-    if pal not in PALETAS and not isinstance(pal, dict): raise SystemExit(f"Paleta desconocida: {pal}. Hay: {', '.join(PALETAS)}")
+    if not isinstance(pal, dict) and pal not in PALETAS: raise SystemExit(f"Paleta desconocida: {pal}. Hay: {', '.join(PALETAS)}")
     if fin not in FINALES: raise SystemExit(f"Final desconocido: {fin}. Hay: {', '.join(FINALES)}")
     P = {**PALETAS["oro"], **pal} if isinstance(pal, dict) else PALETAS[pal]
     e = RECETAS[r](P, fin)
@@ -494,8 +511,9 @@ def _acelerar(e, k):
         if "celdas" in a:
             c = a["celdas"]; c.update(contacto=c["contacto"] * k, retardo=c["retardo"] * k, fin=esc(c["fin"]), vel_grieta=c["vel_grieta"] / k)
     for c in e["capas"]:
-        for n in ("t", "dura", "fin", "pico"):
-            if n in c: c[n] = esc(c[n])
+        if c.get("golpes"): c["golpes"] = [[q[0] * k, *q[1:]] for q in c["golpes"]]
+        for n in ("t", "dura", "fin", "pico", "rompe"):
+            if c.get(n) is not None: c[n] = esc(c[n])
         for n in ("largo", "mueve"):
             if isinstance(c.get(n), (list, tuple)): c[n] = [[q[0] * k, q[1]] for q in c[n]]
     e["camara"] = [[c[0] * k, *c[1:]] for c in e["camara"]]

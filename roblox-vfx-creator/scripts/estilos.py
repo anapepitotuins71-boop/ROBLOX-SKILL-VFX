@@ -23,7 +23,7 @@ def grano(h, w, sem, r):
 
 def _manga(x, P, t):
     """Blanco, negro y trama de puntos; solo la energía lleva color."""
-    h, w = x.shape[:2]; k = w / 640; y = luz(x); e = energia(x); d = trama(h, w, 4.2 * k, .785); ys = _caja(_caja(y, 1.5 * k), 1.5 * k); g = esc(d - .50 * np.sqrt(np.clip(1 - esc(ys, .13, .36), 0, 1)), -.06, .06); g = np.where(ys < .085, 0.0, np.where(ys > .36, 1.0, g)); g = g * (1 - esc(_caja(bordes(y), 1), .035, .085)); c = np.array(P["brillo"], np.float32); c = c / c.max(); tono = np.clip(c * (.35 + .9 * y[..., None]) + esc(y, .72, 1)[..., None], 0, 1); return np.repeat((.03 + .94 * g)[..., None], 3, 2) * (1 - e[..., None]) + tono * e[..., None]
+    h, w = x.shape[:2]; k = w / 640; y = luz(x); e = energia(x); d = trama(h, w, 4.2 * k, .785); ys = _caja(_caja(y, 1.5 * k), 1.5 * k); g = esc(d - .50 * np.sqrt(np.clip(1 - esc(ys, .13, .36), 0, 1)), -.06, .06); g = np.where(ys < .085, 0.0, np.where(ys > .36, 1.0, g)); g = g * (1 - esc(_caja(bordes(y), 1), .035, .085)); c = np.array(P["brillo"], np.float32); c = c / max(float(c.max()), .05); tono = np.clip(c * (.35 + .9 * y[..., None]) + esc(y, .72, 1)[..., None], 0, 1); return np.repeat((.03 + .94 * g)[..., None], 3, 2) * (1 - e[..., None]) + tono * e[..., None]
 
 
 def _comic(x, P, t):
@@ -33,17 +33,17 @@ def _comic(x, P, t):
 
 def _tinta(x, P, t):
     """Tinta sobre papel: aguadas, trazo que varía de grosor y un solo color."""
-    h, w = x.shape[:2]; k = w / 640; pa = np.array([.95, .925, .865], np.float32) * (1 + .018 * grano(h, w, 3, 1) + .02 * grano(h, w, 4, 14 * k))[..., None]; y = luz(_caja(x, 2 * k)); y = np.clip(y + .020 * grano(h, w, 5, 9 * k), 0, 1); a = sum(esc(y, u + .035, u - .035) * f for u, f in ((.46, .10), (.28, .20), (.15, .34), (.065, .30))); l = esc(_caja(bordes(luz(x)), 1) * (1 + .5 * grano(h, w, 6, 9 * k)), .05, .13); a = np.clip(a + l * .85, 0, .97)[..., None]; r = pa * (1 - a) + np.array([.055, .05, .07], np.float32) * a; e = (_caja(energia(x), 2 * k) * .92)[..., None]; c = np.array(P["brillo"], np.float32); c = c / c.max() * .82; return np.clip(r * (1 - e) + pa * (.25 + .75 * c) * e, 0, 1)
+    h, w = x.shape[:2]; k = w / 640; pa = np.array([.95, .925, .865], np.float32) * (1 + .018 * grano(h, w, 3, 1) + .02 * grano(h, w, 4, 14 * k))[..., None]; y = luz(_caja(x, 2 * k)); y = np.clip(y + .020 * grano(h, w, 5, 9 * k), 0, 1); a = sum(esc(y, u + .035, u - .035) * f for u, f in ((.46, .10), (.28, .20), (.15, .34), (.065, .30))); l = esc(_caja(bordes(luz(x)), 1) * (1 + .5 * grano(h, w, 6, 9 * k)), .05, .13); a = np.clip(a + l * .85, 0, .97)[..., None]; r = pa * (1 - a) + np.array([.055, .05, .07], np.float32) * a; e = (_caja(energia(x), 2 * k) * .92)[..., None]; c = np.array(P["brillo"], np.float32); c = c / max(float(c.max()), .05) * .82; return np.clip(r * (1 - e) + pa * (.25 + .75 * c) * e, 0, 1)
 
 
 def _acuarela(x, P, t):
     """Manchas que respetan las formas (filtro de Kuwahara), borde cargado de pigmento y grano de papel."""
-    h, w = x.shape[:2]; k = w / 640; r = max(2, int(3 * k)); M = _caja(x, r / 2); V = _caja((luz(x) ** 2), r / 2) - _caja(luz(x), r / 2) ** 2; R = [np.roll(M, (a * r, b * r), (0, 1)) for a in (-1, 1) for b in (-1, 1)]; W = np.stack([np.roll(V, (a * r, b * r), (0, 1)) for a in (-1, 1) for b in (-1, 1)]); i = W.argmin(0); p = np.take_along_axis(np.stack(R), i[None, ..., None], 0)[0]; p = np.clip(.10 + p * .95, 0, 1) ** .86; y = luz(p); p = np.clip(y[..., None] + (p - y[..., None]) * 1.18, 0, 1); p *= (1 - .42 * esc(_caja(bordes(y), 1), .02, .10))[..., None]; return np.clip(p * (1 + .035 * grano(h, w, 3, 1) + .05 * grano(h, w, 7, 16 * k))[..., None], 0, 1)
+    h, w = x.shape[:2]; k = w / 640; r = max(2, int(3 * k)); M = _caja(x, r / 2); V = _caja((luz(x) ** 2), r / 2) - _caja(luz(x), r / 2) ** 2; Mp, Vp = np.pad(M, ((r, r), (r, r), (0, 0)), mode="edge"), np.pad(V, r, mode="edge"); R = [Mp[a:a + h, c:c + w] for a in (0, 2 * r) for c in (0, 2 * r)]; W = np.stack([Vp[a:a + h, c:c + w] for a in (0, 2 * r) for c in (0, 2 * r)]); i = W.argmin(0); p = np.take_along_axis(np.stack(R), i[None, ..., None], 0)[0]; p = np.clip(.10 + p * .95, 0, 1) ** .86; y = luz(p); p = np.clip(y[..., None] + (p - y[..., None]) * 1.18, 0, 1); p *= (1 - .42 * esc(_caja(bordes(y), 1), .02, .10))[..., None]; return np.clip(p * (1 + .035 * grano(h, w, 3, 1) + .05 * grano(h, w, 7, 16 * k))[..., None], 0, 1)
 
 
 def _neon(x, P, t):
     """Todo oscuro salvo los contornos, encendidos en los dos colores del efecto."""
-    h, w = x.shape[:2]; k = w / 640; y = luz(x); l = esc(bordes(y), .035, .12); u = np.linspace(0, 1, w)[None, :, None] * .6 + np.linspace(0, 1, h)[:, None, None] * .4; a, b = (np.array(P[q] if q in P else P["halo"], np.float32) for q in ("brillo", "brillo2")); c = a / a.max() * (1 - u) + b / b.max() * u; r = np.clip(x * .20, 0, 1) ** 1.15; li = l[..., None] * c; br = sum(_caja(_caja(li.astype(np.float32), q * k), q * k) * f for q, f in ((2, 1.1), (7, .9), (20, .7))); return np.clip(r + li * .95 + l[..., None] ** 3 * .35 + br + x * energia(x)[..., None] * .75, 0, 1)
+    h, w = x.shape[:2]; k = w / 640; y = luz(x); l = esc(bordes(y), .035, .12); u = np.linspace(0, 1, w)[None, :, None] * .6 + np.linspace(0, 1, h)[:, None, None] * .4; a, b = (np.array(P[q] if q in P else P["halo"], np.float32) for q in ("brillo", "brillo2")); c = a / max(float(a.max()), .05) * (1 - u) + b / max(float(b.max()), .05) * u; r = np.clip(x * .20, 0, 1) ** 1.15; li = l[..., None] * c; br = sum(_caja(_caja(li.astype(np.float32), q * k), q * k) * f for q, f in ((2, 1.1), (7, .9), (20, .7))); return np.clip(r + li * .95 + l[..., None] ** 3 * .35 + br + x * energia(x)[..., None] * .75, 0, 1)
 
 
 def _retro(x, P, t):
@@ -52,4 +52,4 @@ def _retro(x, P, t):
 
 
 def aplicar(nombre, x, P, t=0):
-    f = dict(manga=_manga, comic=_comic, tinta=_tinta, acuarela=_acuarela, neon=_neon, retro=_retro).get(nombre); return x if f is None else np.clip(f(np.clip(x, 0, 1).astype(np.float32), P, t), 0, 1).astype(np.float32)
+    f = dict(manga=_manga, comic=_comic, tinta=_tinta, acuarela=_acuarela, neon=_neon, retro=_retro).get(nombre); return x if f is None else np.clip(np.nan_to_num(f(np.clip(x, 0, 1).astype(np.float32), P, t)), 0, 1).astype(np.float32)

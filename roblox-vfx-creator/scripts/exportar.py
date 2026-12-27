@@ -46,6 +46,7 @@ for c in e["capas"]:
     if "archivo" in c:  # la imagen viaja como textura; la ruta del ordenador no sale de aquí
         import shutil; c["textura"] = "imagen_" + str(len(capas)); shutil.copy(os.path.expanduser(c["archivo"]), os.path.join(o.salida, "texturas", c["textura"] + os.path.splitext(c["archivo"])[1])); del c["archivo"]
     if "color" in c and c["color"]: c["color"] = srgb(c["color"])
+    if c.get("punto"): x, y, z = c["punto"]; c["punto"] = [-y, z, -x]
     for k in ("en", "delante", "sin_contacto", "tono", "vol"): c.pop(k, None)
     capas.append("\t\t" + lua(c) + ",")
 L += ["\tcapas = {", *capas, "\t},", "\tcamara = {", *("\t\t" + lua([k[0], *V(k[1]), *V(k[2]), k[3], k[4] == "corte"]) + "," for k in e["camara"]), "\t},", "\tsacudidas = " + lua(e["sacudidas"]) + ", pausas = " + lua(sorted(e["pausas"])) + ","]

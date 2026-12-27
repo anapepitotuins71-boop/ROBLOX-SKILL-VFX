@@ -51,16 +51,25 @@ local function pieza(clase, props)
 end
 
 -- Malla creada al vuelo: no hay que subir nada. Si las API de malla están apagadas devuelve nil y se usa una pieza simple.
-local function malla(vertices, triangulos, uvs)
+local function malla(vertices, triangulos, uvs, tonos)
 	local ok, r = pcall(function()
 		local em = AssetService:CreateEditableMesh()
-		local ids, us = {}, {}
+		local ids, us, colores = {}, {}, tonos and {}
 		for i = 1, #vertices, 3 do table.insert(ids, em:AddVertex(V3(vertices[i], vertices[i + 1], vertices[i + 2]))) end
 		if uvs then for i = 1, #uvs, 2 do table.insert(us, em:AddUV(Vector2.new(uvs[i], uvs[i + 1]))) end end
 		for i = 1, #triangulos, 3 do
 			local a, b, c = triangulos[i], triangulos[i + 1], triangulos[i + 2]
 			local f = em:AddTriangle(ids[a], ids[b], ids[c])
 			if uvs then em:SetFaceUVs(f, { us[a], us[b], us[c] }) end
+			if tonos then
+				local idsColor = {}
+				for j = i, i + 2 do
+					local k = tonos[j]
+					colores[k] = colores[k] or em:AddColor(C3(k, k, k), 1)
+					table.insert(idsColor, colores[k])
+				end
+				em:SetFaceColors(f, idsColor)
+			end
 		end
 		return AssetService:CreateMeshPartAsync(Content.fromObject(em), { CollisionFidelity = Enum.CollisionFidelity.Box })
 	end)
@@ -69,6 +78,30 @@ local function malla(vertices, triangulos, uvs)
 		return r
 	end
 	return nil
+end
+
+-- exportar.py añade al final las cuatro mallas de arma_bm (mango, dos metales
+-- y luz). «arma» solo indica el filo antiguo. No copiar los guantes del personaje.
+local function inicioArma(piezas, miembro)
+	local inicio = #piezas - 3
+	if inicio < 1 then return nil end
+	for i = inicio, #piezas do
+		local q = piezas[i]
+		if q[1] ~= miembro or not q[14] or not q[15] or q[13] ~= (i == #piezas and 1 or 0) then return nil end
+	end
+	return inicio
+end
+
+-- El exportador ya giró los vértices 145° alrededor de -X. Medir la caja
+-- en los ejes del arma evita convertir el mango oblicuo en un tablón.
+local function cajaArma(vertices)
+	local giro = CFrame.Angles(math.rad(-145), 0, 0)
+	local lo, hi = V3(1e6, 1e6, 1e6), V3(-1e6, -1e6, -1e6)
+	for i = 1, #vertices, 3 do
+		local v = giro:VectorToObjectSpace(V3(vertices[i], vertices[i + 1], vertices[i + 2]))
+		lo, hi = lo:Min(v), hi:Max(v)
+	end
+	return hi - lo, giro * CF((lo + hi) / 2)
 end
 
 -- Conserva el avatar en el esqueleto de la escena. Sin modelo usa el aspecto exportado.
@@ -136,15 +169,26 @@ local function cuerpo(modelo, raiz, aspecto, art)
 		end
 		if art then for m, p in partes do p.Size = tam[m] end end
 		visto.Parent = raiz
-	else
-		if aspecto then -- personaje original de la skill: colores, armadura y telas
-			for m, c in aspecto.colores do partes[m].Color = color(c) end
-			for _, q in aspecto.piezas do
-				local x = q[14] and malla(q[14], q[15]) or pieza("Part", {})
-				x.Size, x.Color, x.Parent = V3(q[5], q[6], q[7]), color(q[12]), raiz
-				x.Material = q[13] > 0 and Enum.Material.Neon or Enum.Material.SmoothPlastic
-				table.insert(extra, { x, q[1], CF(q[2], q[3], q[4], q[8], q[9], q[10], q[11]) })
+	end
+	if aspecto then
+		local inicio = inicioArma(aspecto.piezas, art and "abd" or "bd")
+		for i, q in aspecto.piezas do
+			local arma = inicio and i >= inicio
+			if visto and not arma then continue end
+			local x = q[14] and malla(q[14], q[15]) or pieza("Part", {})
+			local tam = V3(q[5], q[6], q[7])
+			local localCF = CF(q[2], q[3], q[4], q[8], q[9], q[10], q[11])
+			if arma and x:IsA("Part") then
+				local medida, ajuste = cajaArma(q[14])
+				tam, localCF = medida, localCF * ajuste
 			end
+			x.Size, x.Color, x.Parent = tam, color(q[12]), raiz
+			x.Material = q[13] > 0 and Enum.Material.Neon or (arma and i > inicio and Enum.Material.Metal or Enum.Material.SmoothPlastic)
+			if arma then x.Name = "Arma_" .. (i - inicio + 1) end
+			table.insert(extra, { x, q[1], localCF })
+		end
+		if not visto then
+			for m, c in aspecto.colores do partes[m].Color = color(c) end
 			for _, q in aspecto.telas do
 				local n, l = 7, {}
 				for i = 1, n do l[i] = pieza("Part", { Size = V3(q[5] * (1 - 0.35 * i / n), 0.06, q[6] / n + 0.05), Color = color(q[7]), Material = Enum.Material.Fabric, Parent = raiz }) end
@@ -250,6 +294,9 @@ local function calcula(p, t, fase, O, f)
 		local s = (art and ART or TAM)[m]
 		local y = c.Position.Y + (art and CENTRO[m] * c.UpVector.Y or 0)
 		bajo = math.min(bajo, y - (math.abs(c.RightVector.Y) * s.X + math.abs(c.UpVector.Y) * s.Y + math.abs(c.LookVector.Y) * s.Z) / 2)
+	end
+	if art then -- talón y puntera de la bota
+		for _, m in { "ppi", "ppd" } do bajo = math.min(bajo, (f[m] * V3(0, -1.02, 0.50)).Y, (f[m] * V3(0, -1.02, -0.88)).Y) end
 	end
 	for m, c in f do f[m] = O * (bajo < 0 and c + V3(0, -bajo, 0) or c) end
 	return f
@@ -734,10 +781,10 @@ function Efecto.crear(D, op)
 			end
 		end
 	end
-	local function rocas(n, uso, f)
+	local function rocas(n, uso, escala, f)
 		local lista, marcos, q = {}, {}, {}
 		for i = 1, math.max(6, math.round(n * math.min(1, cantidad + 0.25))) do
-			local s = azar:NextNumber(0.18, 0.75) * (azar:NextNumber() < 0.12 and 1.8 or 1)
+			local s = escala * azar:NextNumber(0.18, 0.75) * (azar:NextNumber() < 0.12 and 1.8 or 1)
 			lista[i] = reserva(uso, i % 3 == 0 and "WedgePart" or "Part")
 			local tam = V3(s, s * azar:NextNumber(0.5, 0.9), s * azar:NextNumber(0.6, 1.1))
 			local col = C3(0.25, 0.25, 0.27):Lerp(C3(0.4, 0.38, 0.36), azar:NextNumber())
@@ -762,7 +809,7 @@ function Efecto.crear(D, op)
 		end)
 	end
 	function Capa.escombros(c)
-		rocas(c.n, turno(c.t, D.duracion - 0.3), function(t, x)
+		rocas(c.n, turno(c.t, D.duracion - 0.3), math.clamp(c.tam or 1, 0.01, 5), function(t, x)
 			local u = t - c.t
 			local v = V3(math.cos(x.a), x.z, math.sin(x.a)).Unit * c.vel * x.k
 			local tv = 2 * v.Y / 28
@@ -773,7 +820,7 @@ function Efecto.crear(D, op)
 		end)
 	end
 	function Capa.levitar(c)
-		rocas(c.n, turno(c.t[1], math.huge), function(t, x)
+		rocas(c.n, turno(c.t[1], math.huge), 1, function(t, x)
 			local u = t - c.t[1] - x.r * 2.4
 			local cae = math.max(0, t - c.t[2] + 0.5)
 			local d = lerp(1.8, c.radio, x.k)
@@ -858,12 +905,97 @@ function Efecto.crear(D, op)
 		end
 	end
 	local function rebote(x) x = math.clamp(x, 0, 1); return 1 + 2.7 * (x - 1) ^ 3 + 1.7 * (x - 1) ^ 2 end
+	-- Un solo prisma por efecto. Las copias comparten la geometría y los tonos
+	-- por cara, pero cada una tiene su propia escala, paleta y trayectoria.
+	local prisma
+	local function aguja()
+		if prisma then return prisma:Clone() end
+		local v, caras, tonos = {}, {}, {}
+		local function triangulo(a, b, c, x, y, z)
+			table.insert(caras, a); table.insert(caras, b); table.insert(caras, c)
+			table.insert(tonos, x); table.insert(tonos, y); table.insert(tonos, z)
+		end
+		for i = 0, 5 do
+			local a = TAU * i / 6
+			local x, z = math.cos(a), -math.sin(a)
+			table.insert(v, x); table.insert(v, -0.5); table.insert(v, z)
+			table.insert(v, x * 1.12); table.insert(v, 0.24 + 0.07 * math.sin(2 * a)); table.insert(v, z * 1.12)
+			local j, k = 2 * i + 1, 2 * ((i + 1) % 6) + 1
+			local luz = 0.68 + 0.21 * math.cos(a + 1) + 0.09 * (-1) ^ i
+			triangulo(j, k, k + 1, luz * 0.44, luz * 0.44, luz)
+			triangulo(j, k + 1, j + 1, luz * 0.44, luz, luz)
+			triangulo(j + 1, k + 1, 13, luz, luz, 1)
+			if i > 0 and i < 5 then triangulo(1, k, j, 0.3, 0.3, 0.3) end
+		end
+		table.insert(v, 0.14); table.insert(v, 0.5); table.insert(v, -0.18)
+		prisma = malla(v, caras, nil, tonos) or pieza("WedgePart", {})
+		prisma.Name, prisma.Material, prisma.Transparency = "Cristal", Enum.Material.Neon, 1
+		return prisma
+	end
+
+	function Capa.cristales(c)
+		local total = c.n or 26
+		if total <= 0 then return end
+		local n = math.max(1, math.round(total * math.min(1, cantidad + 0.25)))
+		local g = Random.new(D.semilla + total)
+		local uso = turno(c.t, c.rompe and c.rompe + 1.5 or math.huge)
+		local datos, marcos = {}, {}
+		local brillo, punta = P.brillo, P.brillo2 or C3(1, 1, 1)
+		for i = 1, n do
+			local p = aguja()
+			p.Parent = raiz
+			uso.piezas[i] = p
+			local u, a = ((i - 1) / n) ^ 0.6, g:NextNumber(0, TAU)
+			local x, z = math.cos(a), -math.sin(a)
+			local d = u * (c.radio or 4)
+			local h = (c.alto or 5) * (1.12 - 0.72 * u) * g:NextNumber(0.65, 1.15)
+			local w = h * g:NextNumber(0.11, 0.17) * 2.24
+			datos[i] = {
+				base = V3(c.pos[1], c.pos[2], c.pos[3]) + V3(x + (c.sentido or 0) * 0.8, 0, z * 0.7) * d,
+				eje = V3(z, 0, -x), inc = math.rad(12 + 30 * u * g:NextNumber(0.7, 1.2)),
+				ret = u * 0.26 + g:NextNumber(0, 0.05), h = h, tam = V3(w, h + 0.4, w * 0.866),
+				v = V3(x, g:NextNumber(0.5, 1.5), z * 0.7).Unit * g:NextNumber(9, 24),
+				giro = g:NextNumber(3, 11), color = brillo:Lerp(punta, g:NextNumber(0, 0.38)),
+			}
+		end
+		local enReposo = false
+		durante(uso, function(t, entra)
+			local q = c.rompe and math.max(0, t - c.rompe) or 0
+			-- El último brote lleva como máximo 0,31 s de retraso y 0,35 s de luz.
+			local quietas = q == 0 and t - c.t >= 0.66
+			if quietas and enReposo and not entra then return end
+			enReposo = quietas
+			local avance = (1 - math.exp(-1.6 * q)) / 1.6
+			local escala = q > 0 and 0.55 * (1 - q / 1.5) ^ 0.7 or 1
+			for i, x in datos do
+				local p, u = uso.piezas[i], t - c.t - x.ret
+				if u <= 0 then
+					p.Transparency, marcos[i] = 1, O
+					continue
+				end
+				local k = rebote(u / 0.20) * escala
+				local pos = x.base
+				if q > 0 then
+					pos += x.v * avance + V3(0, x.h * 0.4 - 9 * q * q, 0)
+					pos = V3(pos.X, math.max(0.1, pos.Y), pos.Z)
+				end
+				-- La malla está centrada. El pivote de Blender queda 0,4 studs por encima del pie.
+				marcos[i] = O * CF(pos) * CFrame.fromAxisAngle(x.eje, x.inc + x.giro * q) * CF(0, (x.h - 0.4) * k / 2, 0)
+				p.Size, p.Transparency = x.tam * k, 0
+				local luz = math.max(0, 1 - u / 0.35) + (q > 0 and math.max(0, 1 - q / 0.2) or 0)
+				p.Color = claro(x.color, math.min(1, luz) * (op.reducir and 0.12 or 0.55))
+			end
+			workspace:BulkMoveTo(uso.piezas, marcos, Enum.BulkMoveMode.FireCFrameChanged)
+		end)
+	end
+
 	function Capa.rastro(c)
 		local id, m = c.de[1], c.de[2]
 		local p = actores[id].partes[m]
 		local centro = V3(0, -1.18, 0)
 		if m == "ppi" or m == "ppd" then centro = V3(0, -0.95, -0.2)
 		elseif m == "pi" or m == "pd" then centro = V3(0, 0, 0) end
+		if c.punto then centro = V3(c.punto[1], c.punto[2], c.punto[3]) end -- por ejemplo, la hoja del arma
 		centro -= V3(0, D.actores[id].articulado and CENTRO[m] or 0, 0)
 		local lado = V3(c.ancho or 0.62, 0, 0)
 		local a, b = Instance.new("Attachment"), Instance.new("Attachment")

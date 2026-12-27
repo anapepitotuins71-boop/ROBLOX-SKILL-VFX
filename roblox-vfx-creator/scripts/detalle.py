@@ -89,7 +89,7 @@ def correa(t): return bloque(t, 8, 6)
 
 def roca(rad, alto, sem, seg=34, an=30, repisas=5):
     """Aguja de roca con estratos, repisas, grietas verticales y cima rota."""
-    d = Vector((sem * 7.3, sem * 3.1, 0)); bm = bmesh.new(); F = []; esb = .55 + .4 * noise.random()
+    d = Vector((sem * 7.3, sem * 3.1, 0)); bm = bmesh.new(); F = []; esb = random.Random(sem).uniform(.55, .95)
     for j in range(an + 1):
         u = j / an; es = math.floor(u * repisas + .5 * noise.noise(Vector((u * 5, sem, 0)))) / repisas; base = 1.22 - .55 * es * esb - .16 * u + .28 * math.exp(-u * 9); f = []
         for i in range(seg):

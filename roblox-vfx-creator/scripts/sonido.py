@@ -51,18 +51,43 @@ def derrumbe(d=1.6, k=50): n = int(d * F); return _granos(np.zeros(n), k, lambda
 def fuego(d): n = int(d * F); t = np.arange(n) / F; return (banda(rosa(n), 330, 1.3) * .5 * (1 + .4 * np.sin(2 * np.pi * 7 * t + 2 * np.sin(2 * np.pi * 1.7 * t))) + chispas(d, 26 * d) * .5) * suave(t / .5) * suave((d - t) / .5) * .5
 
 
+def brote(alto, tono):
+    """La roca cede primero y las agujas suben de tono al abrirse en abanico."""
+    n = int(.55 * F)
+    f = 810 * tono * (5 / max(1, alto)) ** .4
+    piedra = banda(rosa(n), 260 * tono, 1.3) * env(n, .003, .075)
+    cristal = sum(barrido(n, f * r, 2.4 * f * r, .6) for r in (1, 1.71, 2.63))
+    return piedra + cristal * .13 * env(n, .046, .105) + chispas(.55, 14) * .55
+
+
+def esquirlas(n, tono):
+    """Fractura seca y cola de fragmentos cada vez más separados."""
+    t = T(1.35)
+    grieta = banda(g.normal(size=len(t)), 3100 * tono, 1.2) * env(len(t), .0004, .037)
+    def fragmento():
+        u = T(.31)
+        f = g.uniform(1450, 4900) * tono
+        return np.sin(2 * np.pi * f * u) * env(len(u), .0005, g.uniform(.012, .065))
+    cola = _granos(np.zeros_like(t), min(64, n * 2), fragmento, lambda: g.random() ** 2.5)
+    return grieta + .22 * cola
+
+
 # Frecuencia inicial y final del cuerpo, caída, centro del chasquido, roce y duración de la reacción.
 PERFILES = {
     "puño": (235, 74, .068, 1850, 1100, .18),
     "patada": (175, 51, .115, 860, 630, .26),
     "bloqueo": (365, 148, .042, 3200, 1950, .13),
     "remate": (205, 39, .190, 1320, 710, .32),
+    "maza": (124, 32, .195, 660, 440, .33),
+    "espadon": (345, 104, .085, 2600, 1550, .21),
+    "guadana": (280, 90, .10, 2900, 1850, .22),
+    "metal": (410, 145, .046, 3800, 2150, .16),
 }
 GOLPES = {"impacto", "golpe", *PERFILES}
 
 
 def contacto(tipo, fuerza, tono):
-    """Ataque de cuero, resonancia amortiguada y una segunda superficie en los bloqueos."""
+    """Cuerpo y ataque comunes con resonancias específicas del material golpeado."""
     ini, fin, cola, centro, _, _ = PERFILES[tipo]
     n = int(F * cola * 7)
     t = np.arange(n) / F
@@ -70,7 +95,18 @@ def contacto(tipo, fuerza, tono):
     piel = banda(rosa(n), centro * tono, 1.15) * env(n, .0003, .021)
     seco = agudo(g.normal(size=n), 3400 * tono) * env(n, .0002, .007)
     golpe_ = cuerpo + .85 * piel + .36 * seco
-    if tipo == "bloqueo":
+    if tipo == "maza":
+        golpe_ += .65 * banda(rosa(n), 130 * tono, .9) * env(n, .006, .14)
+    elif tipo in ("metal", "espadon", "guadana"):
+        # Modos inarmónicos del acero. En el cruce resuenan las dos armas.
+        cruce = tipo == "metal"
+        t = T(.96)
+        golpe_ = np.pad(golpe_, (0, len(t) - n))
+        for f, amp, caida in ((710, .36, .16), (1730, .31, .19), (3190, .24, .12), (5340, .15, .076)):
+            for r in ((1, 1.39) if cruce else (1,)):
+                fase = 2 * np.pi * f * tono * r * t
+                golpe_ += amp * np.sin(fase) * env(len(t), .0006, caida * (1 if cruce else .56))
+    elif tipo == "bloqueo":
         golpe_ += .60 * banda(rosa(n), 2300, 1.3) * env(n, .009, .014)
     elif tipo == "remate":
         golpe_ += .52 * np.sin(2 * np.pi * 49 * tono * t) * env(n, .006, .22)
@@ -107,8 +143,38 @@ def acciones(e):
     return grupos
 
 
-def clase_golpe(e, t, rastros, fuerza):
+ARMAS = {"maza", "espadon", "guadana"}
+
+
+def arma_manual(e, c):
+    """Destellos sin rastro. Dos claves armadas simultáneas indican un cruce en altura."""
+    if not c.get("sin_contacto") or not c.get("pos"):
+        return None
+    claves = [(a["arma"], p) for a in e["actores"] if a.get("arma") in ARMAS
+              for t, p in a["poses"] if abs(t - c["t"]) < .001]
+    if c["pos"][2] > 1.2:
+        return "metal" if len(claves) >= 2 else None
+    for arma, pose in claves:
+        if "cod" in pose and recetas.punto(pose, "arma")[2] < 1:
+            return arma
+    return None
+
+
+def clase_golpe(e, t, rastros, fuerza, luz=None):
     atacan = {r["de"][0] for r in rastros}
+    diestra = {r["de"][0] for r in rastros if r["de"][1] in ("abd", "bd", "arma")}
+    armas = []
+    for actor in e["actores"]:
+        if actor["id"] not in diestra or actor.get("arma") not in ARMAS:
+            continue
+        # Un directo y un barrido comparten «abd». Distinguirlos por el punto de contacto.
+        if luz and luz.get("pos") and actor["poses"]:
+            _, p = min(actor["poses"], key=lambda k: abs(k[0] - t))
+            if "cod" in p and math.dist(recetas.punto(p, "abd"), luz["pos"]) < math.dist(recetas.punto(p, "arma"), luz["pos"]):
+                continue
+        armas.append(actor["arma"])
+    if armas:
+        return "metal" if len(armas) > 1 else armas[0]
     bloqueo = recetas.ART["bloqueo"]
     for actor in e["actores"]:
         if actor["id"] in atacan:
@@ -137,7 +203,7 @@ def lista(e):
     for t, (luz, rastros) in sorted(choques.items()):
         c = luz or rastros[0]
         fuerza = c.get("fuerza", .65)
-        tipo = clase_golpe(e, t, rastros, fuerza)
+        tipo = clase_golpe(e, t, rastros, fuerza, luz)
         tono = c.get("tono", 1) * g.uniform(.91, 1.09)
         v = 20 * math.log10(max(.00001, c.get("vol", 1)))
         p = lado(c)
@@ -149,7 +215,10 @@ def lista(e):
             if n < 2:
                 continue
             pie = r["de"][1].startswith("p")
-            f = (205 if pie else 420) * tono * (r.get("tono", 1) if luz else 1)
+            centro = 205 if pie else 420
+            if tipo in ARMAS:
+                centro = 155 if tipo == "maza" else 790
+            f = centro * tono * (r.get("tono", 1) if luz else 1)
             aire = soplo(n / F, f, f * (5 if pie else 6.5), 1.05, muestras=n)
             u = np.linspace(0, 1, n)
             aire *= u ** 1.4 * suave((1 - u) * 14)
@@ -159,9 +228,20 @@ def lista(e):
         L.append((i / F, tipo, contacto(tipo, fuerza, tono), v, p, .14))
         suelo = (c.get("pos") or (0, 0, 0))[2] < 5
         pon(t + .042, "reacción", reaccion(tipo, tono, suelo), -8 + v, p, .18)
+    roturas = {}
     for c in e["capas"]:
         k, t = c["tipo"], c.get("t"); a, b = t[:2] if isinstance(t, (list, tuple)) else (t, t); p = lado(c); v = 20 * math.log10(max(.05, c.get("vol", 1.0)))
         if k == "destello" and a in choques and choques[a][0] is c: continue
+        if k == "cristales":
+            n, tono, volumen = c.get("n", 26), c.get("tono", 1), c.get("vol", 1)
+            if n <= 0 or volumen <= 0: continue
+            pon(a, "brote", brote(c.get("alto", 5), tono), -7 + 20 * math.log10(volumen), p, .2)
+            if c.get("rompe") is not None:
+                roturas.setdefault(c["rompe"], []).append((n, tono, volumen, p))
+            continue
+        if k == "destello" and (arma := arma_manual(e, c)):
+            pon(a, arma, contacto(arma, c["fuerza"], c.get("tono", 1) * g.uniform(.95, 1.05)), v, p, .32)
+            continue
         if k == "destello": pon(a, "impacto" if c["fuerza"] >= .8 else "golpe", impacto(min(1.3, c["fuerza"]), c.get("tono", 1)) if c["fuerza"] >= .8 else golpe(.5 + c["fuerza"]), (-1 if c["fuerza"] >= .8 else -5) + v, p, .35)
         elif k == "onda": pon(a, "onda", onda(c["dura"]), -13 + v, p, .4)
         elif k in ("columna", "haz"): pon(a, "rugido", rugido(b - a + .3, 55 if k == "columna" else 74), -7 + v, p, .3)
@@ -180,6 +260,11 @@ def lista(e):
         elif k == "humo": pon(a, "humo", onda(.8), -16 + v, p, .3)
         elif k == "estela": pon(a, "estela", estela(max(.22, b - a + .1), 400, 2200), -9 + v, p, .2)
         elif k == "fondo" and c["clase"] != "ninguno": pon(a, "astro", coro(max(2.5, b - a + 2.5), 55) * 2, -9 + v, 0, .5)
+    # Las vetas que se rompen juntas comparten el ataque. Ponderar por número de agujas.
+    for t, vetas in roturas.items():
+        n = sum(q[0] for q in vetas)
+        tono, vol, pan = (sum(q[0] * q[i] for q in vetas) / n for i in (1, 2, 3))
+        pon(t, "esquirlas", esquirlas(n, tono), -2 + 20 * math.log10(vol), pan, .36)
     for A in e["actores"]:
         for (t0, q0), (t1, q1) in zip(A["poses"], A["poses"][1:]):
             if any(r["de"][0] == A["id"] and r["t"][0] < t1 and t0 < t

@@ -259,6 +259,7 @@ def marcos(p, t=0, fase=0):
     c = p["cab"]
     out["cabeza"] = torso @ Matrix.Translation((0, 0, 1)) @ Matrix.Rotation(rad(c[1] + 1.5 * q), 4, "Z") @ Matrix.Rotation(rad(c[0] - .8 * r), 4, "Y") @ Matrix.Translation((0, 0, .6))
     C = cajas(out); bajo = min((M @ Vector(C[m][1])).z - sum(abs(M[2][k]) * C[m][0][k] / 2 for k in range(3)) for m, M in out.items())
+    if art: bajo = min([bajo] + [(out[m] @ Vector((x, 0, -1.02))).z for m in ("ppi", "ppd") for x in (-.50, .88)])  # talón y puntera de la bota
     if bajo < 0:  # ningún pie bajo el suelo: sube el cuerpo entero lo justo
         for M in out.values(): M[2][3] -= bajo
     return out
@@ -966,11 +967,11 @@ class Estela:
 
 class Rastro:
     """Cinta que dibuja el recorrido del puño o del pie: hace visible un golpe que dura tres fotogramas."""
-    def __init__(s, X, t, de, ancho=.62, **_): s.X, s.t, s.de, s.w = X, t, de, ancho; s.l = Lamina(X, "rastro", 26, 7, 1.5)
+    def __init__(s, X, t, de, ancho=.62, punto=None, **_): s.X, s.t, s.de, s.w, s.pu = X, t, de, ancho, punto; s.l = Lamina(X, "rastro", 26, 7, 1.5)
     def poner(s, t):
         a, b = s.t
         if not a < t < b + .10: return s.l.fuera()
-        A = s.X.act[s.de[0]]; m = s.de[1]; q = PUNO if m[0] == "a" else PIE if m[:2] == "pp" else Vector((0, 0, 0)); P = []
+        A = s.X.act[s.de[0]]; m = s.de[1]; q = Vector(s.pu) if s.pu else PUNO if m[0] == "a" else PIE if m[:2] == "pp" else Vector((0, 0, 0)); P = []
         for k in range(26): u = max(a, min(b, t) - .0062 * k); P.append(np.array(marcos(A.pose(u), u, A.fase)[m] @ q))
         P = np.array(P); d = np.gradient(P, axis=0); fr = np.array(s.X.cam.matrix_world.translation) - P; la = np.cross(d, fr); la /= np.linalg.norm(la, axis=1, keepdims=True) + 1e-5; u = np.linspace(0, 1, 26)[:, None]; w = np.linspace(-1, 1, 7)[None]
         s.l.poner(P[:, None] + la[:, None] * (w * s.w * (1 - u) ** .7)[..., None], mezcla(s.X.P["brillo"], (1, 1, 1), .15), (1 - u) ** 1.7 * (1 - np.abs(w)) ** 1.3 * 1.1 * (1 - tramo(t, b, b + .10)) * np.minimum(1, np.linalg.norm(P[:1] - P[-1:]) / 1.2))

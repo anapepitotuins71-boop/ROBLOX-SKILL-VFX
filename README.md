@@ -43,3 +43,7 @@ python3 roblox-vfx-creator/scripts/pegar.py --salida prueba
 - **Falta verlo dentro de Roblox Studio y en un móvil.** En Roblox se verá algo más simple que en Blender.
 
 Los personajes, escenarios, símbolos, texturas y sonidos son originales y se generan con código. Hecha con Claude y Codex.
+
+## Licencia
+
+[MIT](LICENSE): puedes usarla, cambiarla y compartirla, también en proyectos comerciales, si conservas el aviso de licencia.

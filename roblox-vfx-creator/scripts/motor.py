@@ -330,7 +330,7 @@ class Actor:
             s.obj[m] = de_bmesh(f"{id}_{m}", bm, X.mat_cuerpo)
             s.obj[m].color = (*ropa(m), 0)
             if X.anime: contorno(s.obj[m], X)
-        s.piezas = []; s.telas = []; s.gris = {m: ropa(m) for m in s.obj}
+        s.piezas = []; s.tono_pieza = {}; s.telas = []; s.gris = {m: ropa(m) for m in s.obj}
         propias = list((aspecto or {}).get("piezas", []))
         if s.art:  # puños y botas: es lo que el ojo sigue en una pelea
             g = (aspecto or {}).get("guante", (.5, .5, .55)); q = (aspecto or {}).get("bota", (.2, .2, .22)); propias += [("ab" + l, "puno_" + l, (0, 0, 0), (1.18, 1, 1), (0, 0, 0), g, 0) for l in "id"] + [("pp" + l, "bota", (0, 0, 0), (1, 1, 1), (0, 0, 0), q, 0) for l in "id"]
@@ -381,10 +381,12 @@ class Actor:
         for m, o in s.obj.items():
             o.matrix_world = f[m]; o.hide_render = bool(roto)
             if s.tinte: o.color = (*mezcla(s.gris[m], P["base"], k), .035 * k + .5 * ventana(t, s.tinte[0] - .1, s.tinte[1] + .8, .1, .8))
-        for o, m, M in s.piezas: o.matrix_world = f[m] @ M
+        for o, m, M in s.piezas:
+            o.matrix_world = f[m] @ M
+            if s.tinte: o.color = (*mezcla(s.tono_pieza.setdefault(o.name, tuple(o.color)[:3]), P["base"], k), .03 * k)
         for q in s.telas: q.poner(t)
         for o in s.armas: o.matrix_world = f["abd" if s.art else "bd"] @ Matrix.Translation((.05, 0, -1.0)) @ Matrix.Rotation(rad(145), 4, "Y")  # prolonga el antebrazo: así el arma llega
-        if s.arma: s.arma.matrix_world = f["bd"] @ Matrix.Translation((.1, 0, -1.0)) @ Matrix.Rotation(rad(82), 4, "Y")
+        if s.arma: s.arma.matrix_world = f["abd" if s.art else "bd"] @ Matrix.Translation((.1, 0, -1.0)) @ Matrix.Rotation(rad(82), 4, "Y")
         s.frente = []
         if not s.c: return
         if s.piel: return s.piel.poner(t, f, roto)
@@ -1224,13 +1226,17 @@ class Escena:
         q = lambda i, e: canal(ts, [k[i][e] for k in P], t, 2.0, .12)
         return [Vector([q(1, e) for e in range(3)]), Vector([q(2, e) for e in range(3)]), canal(ts, [k[3] for k in P], t, 20.0, .12)]
 
-    def poner(s, t):
-        p, o, f = s.camara(t); q = 0
+    def vista(s, t):
+        """Cámara tal como se ve: recorrido, deriva de mano, sacudida y empujón de zoom. La usa también el revisor."""
+        p, o, f = Escena.camara(s, t); q = 0
         for a, fu, d in s.e["sacudidas"]:
             if 0 <= t - a < d: q += fu * (1 - (t - a) / d) ** 2
         N = lambda i, v: noise.noise(Vector((t * v + i * 13, i, 0)))  # deriva lenta de mano + sacudida solo en los golpes
         o = o + Vector([N(i, .55) * .07 + N(i, 10) * q for i in (1, 2, 3)]); p = p + Vector([N(i, .45) * .12 + N(i, 10) * q * .7 for i in (4, 5, 6)]); p.z = max(.35, p.z)
-        s.cam.matrix_world = Matrix.Translation(p) @ (o - p).to_track_quat("-Z", "Y").to_matrix().to_4x4(); f = f - min(7.0, 8.5 * q); s.cam.data.angle = rad(f)
+        return p, o, f - min(7.0, 8.5 * q)
+
+    def poner(s, t):
+        p, o, f = s.vista(t); s.cam.matrix_world = Matrix.Translation(p) @ (o - p).to_track_quat("-Z", "Y").to_matrix().to_4x4(); s.cam.data.angle = rad(f)
         d = (o - p).length; s.cam.data.dof.use_dof = d < 8; s.cam.data.dof.focus_distance = d - .4; s.cam.data.dof.aperture_fstop = .35  # planos cortos: fondo desenfocado
         k = tramo(t, *s.mundo_t[:2]) * (1 - (tramo(t, *s.mundo_t[2:4]) if len(s.mundo_t) > 3 else 0)) if s.mundo_t else 0; L_ = s.lugar; g = (.050, .066, .070); c = s.P["cielo"]
         s.cr[0].color = (*mezcla(g, [x * 1.5 for x in c], k), 1); s.cr[1].color = (*mezcla([x * .55 for x in g], [x * .35 for x in c], k), 1); s.est.inputs[1].default_value = 1.6 * k * s.e["estrellas"]

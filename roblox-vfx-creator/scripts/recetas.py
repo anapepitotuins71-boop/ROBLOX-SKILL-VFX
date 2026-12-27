@@ -70,8 +70,8 @@ def ejecucion(p, final):
     return dict(duracion=11.0, actores=[
         dict(id="atacante", poses=[
             [0, A("paso_i", -6.0, 2.88)], [.42, A("paso_d", -4.35, 2.88)], [.84, A("paso_i", -2.75, 2.88)], [1.2, A("quieto", -1.95, 3)],
-            [1.38, A("quieto", -1.95, 2.95, bd=[-22, 8], incl=-3)], [1.64, A("alcanzar", -1.62, bd=[60, -6], incl=9)], [2.9, A("alcanzar", -1.62, bd=[63, -6], incl=11)],
-            [3.9, A("sostener", -1.75)], [8.7, A("sostener", -1.75, bd=[108, -4], incl=1)], [9.5, A("quieto", -1.8, 3, bd=[30, 12])], [10.3, A("quieto", -1.85, 3, giro=-28, cab=[-6, -16])]]),
+            [1.38, A("quieto", -1.95, 2.95, bd=[-22, 8], incl=-3)], [1.64, A("alcanzar", -1.62, bd=[60, -34], incl=9)], [2.9, A("alcanzar", -1.62, bd=[63, -34], incl=11)],
+            [3.9, A("sostener", -1.75, bd=[104, -34])], [6.4, A("sostener", -1.72, bd=[107, -34], incl=5)], [8.7, A("sostener", -1.75, bd=[108, -34], incl=1)], [9.5, A("quieto", -1.8, 3, bd=[30, 12])], [10.3, A("quieto", -1.85, 3, giro=-28, cab=[-6, -16])]]),
         dict(id="victima", vaiven=[3.5, 9.2, 6.0], poses=[
             [0, _pose("arrodillado", pos=(1.05, 0, 1.36), **V)], [1.62, _pose("arrodillado", pos=(1.05, 0, 1.36), **V)],
             [2.0, _pose("arrodillado", pos=(1.12, 0, 1.40), **{**V, "incl": 27, "cab": [-12, 0]})], [2.8, _pose("arrodillado", pos=(1.08, 0, 1.42), **{**V, "incl": 31, "cab": [-4, 0]})],
@@ -97,7 +97,7 @@ def impacto(p, final):
         dict(id="atacante", poses=[
             [0, _pose("quieto")], [.5, _pose("quieto")], [1.0, _pose("agachado")], [1.35, _pose("agachado")],
             [1.95, _pose("salto")], [2.35, _pose("salto", pos=(0, 0, 9.0))], [T, _pose("golpe")],
-            [5.6, _pose("golpe")], [6.8, _pose("quieto", pos=(-.4, 0, 3))]])],
+            [3.5, _pose("golpe", incl=56)], [4.4, _pose("agachado", pos=(-.2, 0, 2.3), incl=26)], [5.4, _pose("quieto", pos=(-.4, 0, 3))], [6.6, _pose("quieto", pos=(-.4, 0, 3), giro=-24, cab=[-4, -14])]])],
         capas=[
             dict(tipo="polvo", t=[0, 8], n=90),
             dict(tipo="absorber", t=[1.7, 2.5], pos=(1.4, 0, 9.4), n=260),
@@ -157,7 +157,7 @@ def haz(p, final):
         dict(id="atacante", poses=[
             [0, _pose("quieto", pos=(-6, 0, 3))], [.4, _pose("quieto", pos=(-6, 0, 3))], [1.2, _pose("reunir", pos=(-6.2, 0, 2.7))],
             [3.4, _pose("reunir", pos=(-6.4, 0, 2.6))], [T, _pose("disparar", pos=(-5.7, 0, 2.7))],
-            [7.0, _pose("disparar", pos=(-6.1, 0, 2.7))], [8.2, _pose("quieto", pos=(-6, 0, 3))]])],
+            [4.7, _pose("disparar", pos=(-6.0, 0, 2.62), incl=16)], [5.8, _pose("disparar", pos=(-5.8, 0, 2.7), incl=7)], [7.0, _pose("disparar", pos=(-6.2, 0, 2.6), incl=14)], [8.2, _pose("quieto", pos=(-6, 0, 3))]])],
         capas=[
             dict(tipo="polvo", t=[0, 9], n=110),
             dict(tipo="esfera", t=[1.1, T], pos=(-7.35, -1.0, 2.55), radio=.95),
@@ -197,7 +197,7 @@ def tajo(p, final):
             dict(tipo="tajo", t=1.84, pos=(0, -.7, 3.2), radio=4.6, angulo=-38, dura=.75),
             dict(tipo="tajo", t=2.02, pos=(0, -.7, 2.9), radio=5.8, angulo=74, dura=.85),
             dict(tipo="chispas", t=1.72, pos=(0, 0, 3), n=160, vel=16, vida=.7),
-            dict(tipo="destello", t=3.1, pos=(.3, -.8, 3.4), fuerza=1.6, dura=1.0),
+            dict(tipo="destello", t=3.1, pos=(.3, -.8, 3.4), fuerza=1.6, dura=1.0, sin_contacto=True),
             dict(tipo="foco", t=[1.66, 5.0], pos=(0, -1.8, 3), fuerza=1.2),
             dict(tipo="onda", t=3.1, pos=(.3, 0, 3.2), radio=9, dura=.7, vertical="frente"),
             dict(tipo="onda", t=3.1, pos=(.3, 0, .15), radio=16, dura=.9),
@@ -332,12 +332,12 @@ class _Pelea:
         s._pon(v, t, P); ob = punto(P, zona) if not bloquea else [(a + b_) / 2 for a, b_ in zip(punto(P, "abi"), punto(P, "abd"))]; ob[0] -= sg * (.62 if zona == "cabeza" and not bloquea else .56); C = {k: (list(w) if isinstance(w, list) else w) for k, w in con.items()}; C["giro"] = gi; h = C["pos"][2] if not aire else P["pos"][2] + (.3 if tipo != "martillo" else 1.5); C["pos"] = (0, y, h); eje = "bd" if miembro == "arma" else ("b" if miembro[0] == "a" else "p") + miembro[-1]
         for _ in range(14):  # apunta: sube o baja el brazo (y un poco el cuerpo) hasta la altura del blanco
             e = ob[2] - punto(C, miembro)[2]; C[eje][0] = max(20, min(172, C[eje][0] + e * 13)); C["pos"] = (0, y, C["pos"][2] + e * (.10 if not aire else .5))
-        F0 = punto(C, miembro); x = ob[0] - F0[0] + sg * .10; y = y + max(-1.6, min(1.6, ob[1] - F0[1])); C["pos"] = (x, y, C["pos"][2]); A = {**{k: (list(w) if isinstance(w, list) else w) for k, w in pre.items()}, "giro": gi}; A["pos"] = (x - sg * (1.25 + .4 * f), y, pre["pos"][2] if not aire else C["pos"][2] + (.2 if tipo != "gancho" else -1.2)); s._pon(q, t - .085, A)
+        F0 = punto(C, miembro); x = ob[0] - F0[0] + sg * (-.16 if tipo == "rodillazo" else .10); y = y + max(-1.6, min(1.6, ob[1] - F0[1])); C["pos"] = (x, y, C["pos"][2]); A = {**{k: (list(w) if isinstance(w, list) else w) for k, w in pre.items()}, "giro": gi}; A["pos"] = (x - sg * (1.25 + .4 * f), y, pre["pos"][2] if not aire else C["pos"][2] + (.2 if tipo != "gancho" else -1.2)); s._pon(q, t - .085, A)
         if t - prepara > max(k[0] for k in s.po[q] if k[0] < t - .09) + .03: s._pon(q, t - prepara, {**A, "tor": A["tor"] * .55, "pos": (A["pos"][0] - sg * .1, y, A["pos"][2])})
-        s._pon(q, t, C); D = {**C, "tor": C["tor"] * 1.22, "incl": C["incl"] + (7 if tipo != "gancho" else -8), "pos": (x + sg * .38, y, C["pos"][2] + (.45 if tipo == "gancho" else 1.0 if tipo == "martillo" else 0))}; s._pon(q, t + .055, D)
+        s._pon(q, t, C); D = {**C, "tor": C["tor"] * 1.22, "incl": C["incl"] + (7 if tipo != "gancho" else -8), "pos": (x + sg * (.06 if tipo == "rodillazo" else .38), y, C["pos"][2] + (.45 if tipo == "gancho" else 1.0 if tipo == "martillo" else 0))}; s._pon(q, t + .055, D)
         if sigue: s._pon(q, t + .26, {**ART["guardia"], "giro": gi, "pos": (x + sg * .1, y * .5, 2.66 if not aire else C["pos"][2])}, True)
         empuje = empuje if empuje is not None else (.5 if bloquea else .9 + 1.9 * f); n = reaccion or ("bloqueo" if bloquea else "encaja_cuerpo" if zona == "torso" else "encaja_arriba" if tipo == "gancho" else "encaja_cara_i" if tipo == "directo_i" else "encaja_cara"); R = ART[n]; px, py, pz = P["pos"]; hz = R["pos"][2] if not aire else pz
-        s._pon(v, t + .042, {**R, "giro": P["giro"], "pos": (px + sg * .32, py, hz)}); reaccion == "lanzado" or s._pon(v, t + .20, {**R, "giro": P["giro"], "incl": R["incl"] * .8, "pos": (px + sg * empuje, py, hz)}, True)
+        s._pon(v, t + .042, {**R, "giro": P["giro"], "pos": (px + sg * (.62 if tipo == "rodillazo" else .32), py, hz)}); reaccion == "lanzado" or s._pon(v, t + .20, {**R, "giro": P["giro"], "incl": R["incl"] * .8, "pos": (px + sg * empuje, py, hz)}, True)
         if sigue: s._pon(v, t + .40, {**ART["guardia"], "giro": P["giro"], "pos": (px + sg * (empuje + .15), py, 2.66 if not aire else pz)}, True)
         K = punto(C, miembro); s.golpe(t, q, (K[0] + sg * .1, K[2], K[1] - .55), f, marco); s.capa(q, "rastro", t=[t - .10, t + .07], de=[q, dict(arma="abd").get(miembro, miembro)], ancho=.42 + .25 * f)
         if not aire and empuje > 1.2 and not bloquea: s.capa(v, "humo", t=t + .05, pos=(px + sg * .5, 0, 0), radio=2.2, n=9, dura=.8, color=s.lu["humo"], vol=.3)
@@ -449,6 +449,15 @@ RECETAS = dict(duelo_geoda=duelo_geoda, duelo_salar=duelo_salar, duelo_marea=due
 FINALES = ("anillado", "planeta", "luna", "eclipse", "sol", "ninguno")
 
 
+def articular(p):
+    """Pasa una pose de miembros rígidos al cuerpo con codos, rodillas y cintura, sin cambiar lo que se lee en ella."""
+    q = {**p, "tor": 0}; bi, bd, pi, pd = p["bi"][0], p["bd"][0], p["pi"][0], p["pd"][0]
+    codo = lambda f, a: 6 if 55 < f < 130 and a < 40 else 22 if f > 130 else 30 if abs(a) > 45 else 16 + .35 * abs(f); q["cod"] = [codo(*p["bi"]), codo(*p["bd"])]; rod = lambda f: min(100, 6 + (.95 * f if f > 12 else .55 * -f if f < -8 else 0)); q["rod"] = [rod(pi), rod(pd)]
+    if p["pos"][2] < 3.2:  # al doblar las rodillas los pies suben: baja el cuerpo para que sigan pisando
+        s = min(punto(q, "ppi")[2], punto(q, "ppd")[2]); q["pos"] = (p["pos"][0], p["pos"][1], p["pos"][2] - max(-.6, min(.9, s - .04)))
+    return q
+
+
 def montar(spec):
     """Rellena todo lo que falte de un efecto y aplica los cambios concretos encima."""
     r, pal = spec.get("receta", "ejecucion"), spec.get("paleta", "oro")
@@ -467,6 +476,9 @@ def montar(spec):
     e.setdefault("pausas", [])
     for k in ("camara", "sacudidas", "actores", "duracion", "pausas"):
         if k in spec: e[k] = spec[k]
+    if spec.get("articulado", True):  # quien se deshace en trozos conserva el cuerpo simple: su piel se calcula sobre él
+        for a in e["actores"]:
+            if "celdas" not in a and "cod" not in a["poses"][0][1]: a["poses"] = [[t, articular(q)] for t, q in a["poses"]]
     vel = spec.get("velocidad", 1.0)
     if vel != 1.0: _acelerar(e, 1 / vel)
     return e

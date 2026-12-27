@@ -84,6 +84,8 @@ Extras: cualquier capa admite `paleta` propia. `haz` admite `sentido: -1` y `lar
 
 `giro` = hacia dónde mira en grados · `incl` = inclinación al frente · `bi`/`bd` brazos y `pi`/`pd` piernas izquierda y derecha = [al frente, hacia fuera]; 90 al frente es horizontal · `cab` = [abajo, a un lado]. Hay poses hechas en `POSES` (`scripts/recetas.py`); cópialas y retócalas. Un tramo de menos de 0,3 s se interpreta como golpe y llega acelerando. `vaiven`: `[desde, hasta, grados]` balancea un cuerpo colgado.
 
+Los personajes de cualquier receta pasan solos a cuerpo articulado (codos, rodillas, manos y botas). `"articulado": false` en el guion lo desactiva. Quien lleva `celdas` conserva el cuerpo simple, porque su piel se calcula sobre él.
+
 La víctima lleva además `celdas`: `{"contacto": 2.6, "desde": "cabeza", "vel_grieta": 2.3, "retardo": 0.75, "modo": "desintegrar" | "estallar", "fin": [6, 13]}`.
 
 Una receta nueva es una función en `scripts/recetas.py` registrada en `RECETAS`. Una capa nueva es una clase con `poner(t)` en `scripts/motor.py` **y** su función `Capa.nombre` en `roblox/Efecto.luau`; si falta la segunda, no se verá en el juego.

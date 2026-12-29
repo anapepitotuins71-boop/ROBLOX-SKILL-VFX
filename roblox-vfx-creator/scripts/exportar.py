@@ -7,7 +7,7 @@ import numpy as np
 from mathutils import Matrix, Vector, noise
 import recetas, motor
 
-a = argparse.ArgumentParser(); a.add_argument("spec"); a.add_argument("--salida", required=True); a.add_argument("--sin_texturas", action="store_true")
+a = argparse.ArgumentParser(); a.add_argument("spec"); a.add_argument("--salida", required=True); a.add_argument("--sin_texturas", action="store_true"); a.add_argument("--sin_mallas", action="store_true", help="solo poses y capas: para golpes sueltos con el avatar del jugador")
 o = a.parse_args(sys.argv[sys.argv.index("--") + 1:]); e = recetas.montar(json.load(open(o.spec))); os.makedirs(os.path.join(o.salida, "texturas"), exist_ok=True)
 N = lambda v, d=3: ("%.*f" % (d, v)).rstrip("0").rstrip(".").replace("-0", "0", 1 if abs(v) < 10 ** -d / 2 else 0) or "0"
 V = lambda p: (p[0], p[2], -p[1])
@@ -20,6 +20,8 @@ def captura(bm, *k):  # la pieza limpia, antes del anillo de borde, es la que vi
 
 
 motor.con_borde = captura; E = motor.Escena(e, 64, 36, exporta=True)
+import mallas
+ML = mallas.todo(E, e, o.salida) if not o.sin_mallas else []; n_mod = mallas.escribir(ML, o.salida) if ML else 0
 
 
 def cf(M):  # ejes de una pieza R6: derecha = -izquierda, arriba, atrás = -frente
@@ -37,15 +39,24 @@ def lua(v):
 L = ["-- Generado por la skill roblox-vfx-creator (exportar.py). No editar a mano: cambia efecto.json y vuelve a exportar.", "return {"]
 P = e["paleta"]; srgb = lambda c: [12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055 for x in c]
 L.append(f"\tnombre = {lua(e['nombre'])}, receta = {lua(e['receta'])}, duracion = {N(e['duracion'])}, semilla = {e['semilla']},")
-L.append("\tpaleta = " + lua({k: (srgb(v) if isinstance(v, (tuple, list)) else v) for k, v in P.items()}) + ",")
+import estilos; L.append(f"\tcontorno = {lua(e.get('estilo') in estilos.CON_CONTORNO)},")
+if e.get("lugar"): lu = e["lugar"]; L.append("\tlugar = " + lua(dict(horizonte=srgb(lu["horizonte"]), cenit=srgb(lu["cenit"]), suelo=srgb(lu["suelo"]), sol=V(lu["sol"][0]), luz=srgb(lu["sol"][2]), fuerza=lu["sol"][1])) + ",")
+# La energía: Blender la revela más anaranjada o más honda que el neón de Roblox, que con el color tal cual tira a amarillo limón.
+energia = lambda d: {k: ([max(q, .02) ** (1 / 1.55) if max(v) > 0 else q for q in v] if k in ("brillo", "brillo2", "halo") else srgb(v)) if isinstance(v, (tuple, list)) else v for k, v in d.items()}
+L.append("\tpaleta = " + lua(energia(P)) + ",")
 capas = []
 for c in e["capas"]:
     c = dict(c)
     if "pos" in c: c["pos"] = V(c["pos"])
-    if "paleta" in c: c["paleta"] = {k: (srgb(v) if isinstance(v, (tuple, list)) else v) for k, v in c["paleta"].items()}
+    if "paleta" in c: c["paleta"] = energia(c["paleta"])
     if "archivo" in c:  # la imagen viaja como textura; la ruta del ordenador no sale de aquí
         import shutil; c["textura"] = "imagen_" + str(len(capas)); shutil.copy(os.path.expanduser(c["archivo"]), os.path.join(o.salida, "texturas", c["textura"] + os.path.splitext(c["archivo"])[1])); del c["archivo"]
     if "color" in c and c["color"]: c["color"] = srgb(c["color"])
+    if c["tipo"] == "solidos":  # medidas y giros en los ejes de Roblox
+        import decorado
+        def cuat(g): R = C @ decorado.giro(g).to_matrix() @ C.transposed(); q = R.to_quaternion(); return [q.x, q.y, q.z, q.w]
+        c["piezas"] = [[q[0], *V(q[1]), q[2][0], q[2][2], q[2][1], *cuat(q[3]), q[4] + 1] + ([q[5], *V(q[6]), *V(q[7]), q[8], q[9], min(q[2]) * .32] if len(q) > 5 else []) for q in c["piezas"]]; c["colores"] = [srgb(q) for q in c["colores"]]
+        if c.get("claves"): c["claves"] = [[k[0], *V(k[1]), *cuat(k[2])] for k in c["claves"]]
     if c.get("punto"): x, y, z = c["punto"]; c["punto"] = [-y, z, -x]
     for k in ("en", "delante", "sin_contacto", "tono", "vol"): c.pop(k, None)
     capas.append("\t\t" + lua(c) + ",")
@@ -64,7 +75,7 @@ for A in E.act.values():
             a = list(a)  # manos y botas viajan como piezas simples: con todos sus dedos pesarían demasiado en el juego
             if a[1][:5] == "puno_": a[1:4] = ["caja", (.02, 0, -.98), (1.10, 1.02, .66)]; M = Matrix.Translation(a[2])
             if a[1] == "bota": a[1:4] = ["caja", (.20, 0, -.80), (1.34, .98, .42)]; M = Matrix.Translation(a[2])
-            if a[1] == "caja": R = K @ M.to_3x3() @ K.transposed(); q = R.to_quaternion(); L.append("\t\t\t\t\t" + lua([m, *(K @ M.translation), a[3][1], a[3][2], a[3][0], q.x, q.y, q.z, q.w, srgb(a[5]), a[6]]) + ",")
+            if a[1] in ("caja", "bulto"): R = K @ M.to_3x3() @ K.transposed(); q = R.to_quaternion(); L.append("\t\t\t\t\t" + lua([m, *(K @ M.translation), a[3][1], a[3][2], a[3][0], q.x, q.y, q.z, q.w, srgb(a[5]), a[6]]) + ",")
             else:
                 g_ = motor._accesorio(a[1], a[3]); bmesh.ops.triangulate(g_, faces=g_.faces); g_.verts.index_update(); P_ = [K @ (M @ v.co) for v in g_.verts]; lo_, hi_ = [min(q[k] for q in P_) for k in range(3)], [max(q[k] for q in P_) for k in range(3)]; ce = [(x + y) / 2 for x, y in zip(lo_, hi_)]
                 L.append("\t\t\t\t\t" + lua([m, *ce, *(y - x for x, y in zip(lo_, hi_)), 0, 0, 0, 1, srgb(a[5]), a[6], [round(q[k] - ce[k], 3) for q in P_ for k in range(3)], [v.index + 1 for f in g_.faces for v in f.verts]]) + ","); g_.free()
@@ -121,4 +132,5 @@ if not o.sin_texturas:  # blancas con alfa: el color lo pone cada emisor, así s
                 else: h = f(p, 5, 7); c = Vector(srgb(P["halo"])).lerp(Vector((1, 1, .9)), min(1, max(0, .5 + h)))
                 im[j, i, :3] = c
         png(im, "astro")
+print("MALLAS", len(ML), "piezas de Blender,", sum(q["nt"] for q in ML), "triángulos en", n_mod, "módulos")
 print("EXPORTADO", len(txt), "caracteres,", sum(len(A.celdas) for A in E.act.values()), "piezas,", sorted(os.listdir(os.path.join(o.salida, "texturas"))))

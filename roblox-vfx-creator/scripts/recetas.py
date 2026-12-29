@@ -230,8 +230,13 @@ LUCHADORES = {
     "coral": dict(paleta="coral", aspecto=dict(guante=(.95, .72, .30), bota=(.80, .24, .20), cuerpo=_tonos((.34, .17, .12), (.80, .24, .20), (.34, .17, .12), (.86, .78, .68)), piezas=[
         ("torso", "aro", (-.85, 0, .75), (1.35, .085), (0, 0, 0), (1, .38, .30), .10), ("cabeza", "cono", (-.05, 0, .74), (.50, .30, .5), (0, -12, 0), (.95, .88, .78), 0), ("cabeza", "cono", (-.30, 0, 1.06), (.32, .05, .7), (0, -38, 0), (.95, .88, .78), 0), ("cabeza", "caja", (.02, 0, .34), (1.26, 1.26, .20), (0, 0, 0), (.80, .24, .20), 0),
         ("torso", "caja", (0, 0, -.64), (1.12, 2.12, .32), (0, 0, 0), (.95, .72, .30), 0), ("bi", "caja", (0, 0, -.62), (1.40, 1.40, .96), (0, 0, 0), (.95, .72, .30), 0), ("bd", "caja", (0, 0, -.62), (1.40, 1.40, .96), (0, 0, 0), (.95, .72, .30), 0), ("bi", "caja", (0, 0, -.62), (1.46, .20, .20), (0, 0, 0), (1, .45, .40), .6), ("bd", "caja", (0, 0, -.62), (1.46, .20, .20), (0, 0, 0), (1, .45, .40), .6), ("pi", "caja", (0, 0, -.70), (1.14, 1.14, .62), (0, 0, 0), (.80, .24, .20), 0), ("pd", "caja", (0, 0, -.70), (1.14, 1.14, .62), (0, 0, 0), (.80, .24, .20), 0)])),
+    # muñecos lisos: para enseñar solo la animación. En el juego los sustituye cualquier avatar.
+    "claro": dict(paleta="ambar", aspecto=dict(guante=(.62, .64, .68), bota=(.50, .52, .56), cuerpo=_tonos((.70, .72, .76), (.62, .64, .68), (.66, .68, .72), (.56, .58, .62)), piezas=[])),
+    "oscuro": dict(paleta="hielo", aspecto=dict(guante=(.12, .13, .16), bota=(.09, .10, .12), cuerpo=_tonos((.17, .18, .22), (.13, .14, .17), (.15, .16, .20), (.10, .11, .14)), piezas=[])),
 }
 LUGARES = {
+    "ciudad": dict(horizonte=(.13, .17, .33), cenit=(.010, .015, .055), suelo=(.105, .11, .15), roca=(.09, .10, .16), rocas=0, cantos=0, matas=0, nubes=.55, sol=[(-.42, -.62, .60), 2.3, (.70, .80, 1)], focos=.55, estrellas=1.4, oscurece=False, humo=(.36, .39, .50)),
+    "patio": dict(horizonte=(.86, .46, .52), cenit=(.10, .13, .36), suelo=(.20, .21, .28), roca=(.2, .2, .3), rocas=0, cordillera=False, cantos=0, matas=0, nubes=.7, sol=[(-.50, -.60, .55), 3.0, (1, .86, .78)], focos=.4, humo=(.72, .70, .80), roblox=True),
     "salar": dict(horizonte=(.95, .42, .26), cenit=(.10, .10, .34), suelo=(.30, .19, .17), roca=(.26, .13, .13), rocas=30, sol=[(-.55, -.50, .42), 3.2, (1, .80, .62)], focos=.35, humo=(.62, .42, .36)),
     "cantera": dict(horizonte=(.40, .16, .42), cenit=(.05, .03, .14), suelo=(.13, .09, .17), roca=(.20, .11, .27), rocas=28, sol=[(-.45, -.55, .60), 2.9, (1, .84, .74)], focos=.45, estrellas=.5, oscurece=False, humo=(.46, .36, .52)),
     "marea": dict(horizonte=(.05, .16, .24), cenit=(.006, .012, .05), suelo=(.010, .022, .034), roca=(.035, .05, .085), rocas=22, sol=[(.35, -.60, .70), 1.7, (.62, .78, 1)], focos=.55, estrellas=1.4, oscurece=False, humo=(.30, .40, .50)),
@@ -462,7 +467,8 @@ def invocacion(p, final):
         sacudidas=[[1.15, .25, .4], [F, .7, .8]], pausas=[[F + .03, .10]])
 
 
-RECETAS = dict(duelo_geoda=duelo_geoda, duelo_salar=duelo_salar, duelo_marea=duelo_marea, invocacion=invocacion, ejecucion=ejecucion, impacto=impacto, transformacion=transformacion, haz=haz, tajo=tajo)
+import pelea_patio, personajes, movimientos, escenas, monte_partido
+RECETAS = dict(monte_partido=monte_partido.monte_partido, brasero=escenas.brasero, ficha=personajes.ficha, movimiento=movimientos.movimiento, pelea_patio=pelea_patio.pelea_patio, duelo_geoda=duelo_geoda, duelo_salar=duelo_salar, duelo_marea=duelo_marea, invocacion=invocacion, ejecucion=ejecucion, impacto=impacto, transformacion=transformacion, haz=haz, tajo=tajo)
 FINALES = ("anillado", "planeta", "luna", "eclipse", "sol", "ninguno")
 
 
@@ -483,7 +489,7 @@ def montar(spec):
     if not isinstance(pal, dict) and pal not in PALETAS: raise SystemExit(f"Paleta desconocida: {pal}. Hay: {', '.join(PALETAS)}")
     if fin not in FINALES: raise SystemExit(f"Final desconocido: {fin}. Hay: {', '.join(FINALES)}")
     P = {**PALETAS["oro"], **pal} if isinstance(pal, dict) else PALETAS[pal]
-    e = RECETAS[r](P, fin)
+    e = RECETAS[r](P, fin, spec.get("cual", "jab")) if r == "movimiento" else RECETAS[r](P, fin)
     e.update(nombre=spec.get("nombre", f"{r}_{pal if isinstance(pal, str) else 'propia'}"), receta=r, paleta=P,
              semilla=spec.get("semilla", 7), estrellas=spec.get("estrellas", True)); [e.update({k: spec[k]}) for k in ("estilo", "lugar") if k in spec]
     e["capas"] = [c for c in e["capas"] if c["tipo"] not in spec.get("quitar", [])] + spec.get("anadir", [])
@@ -496,6 +502,7 @@ def montar(spec):
     if spec.get("articulado", True):  # quien se deshace en trozos conserva el cuerpo simple: su piel se calcula sobre él
         for a in e["actores"]:
             if "celdas" not in a and "cod" not in a["poses"][0][1]: a["poses"] = [[t, articular(q)] for t, q in a["poses"]]
+    personajes.vestir(e, spec)  # fichas de personaje y cuerpo R6
     vel = spec.get("velocidad", 1.0)
     if vel != 1.0: _acelerar(e, 1 / vel)
     return e

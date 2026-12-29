@@ -1,18 +1,20 @@
 -- lune run probar.luau DIR   (DIR contiene Datos.luau)
 -- Recorre el efecto entero sin Studio: usa las clases y propiedades reales de Roblox y comprueba que no quede nada suelto.
 -- No comprueba el aspecto: eso se mira en Blender y, con permiso, en Studio.
-local fs, luau, process, roblox = require("@lune/fs"), require("@lune/luau"), require("@lune/process"), require("@lune/roblox")
+local fs, luau, process, roblox, task = require("@lune/fs"), require("@lune/luau"), require("@lune/process"), require("@lune/roblox"), require("@lune/task")
 local dir = process.args[1] or error("Falta la carpeta exportada")
 local aqui = debug.info(1, "s"):gsub('^%[string "', ""):gsub('"%]$', ""):gsub("[^/]*$", "")
 local V3 = roblox.Vector3
 local game = roblox.Instance.new("DataModel")
 local workspace = game:GetService("Workspace")
-local emitidas, movidas, sinMallas = 0, 0, false
+local emitidas, movidas, sinMallas, vivas = 0, 0, false, 0
 roblox.implementMethod("ParticleEmitter", "Emit", function(_, n) assert(n >= 1 and n == math.floor(n), "Emit con " .. tostring(n)); emitidas += n end)
 roblox.implementMethod("WorldRoot", "BulkMoveTo", function(_, l, c) assert(#l == #c, "BulkMoveTo: listas distintas"); for i, p in l do assert(c[i].Position.Magnitude < 1e5, "posición disparada"); p.CFrame = c[i] end; movidas += #l end)
 roblox.implementMethod("AssetService", "CreateEditableMesh", function()
 	if sinMallas then return nil end
 	local m = { v = {}, t = 0, uv = 0 }
+	vivas += 1
+	function m:Destroy() vivas -= 1 end
 	function m:AddVertex(p) table.insert(self.v, p); return #self.v end
 	function m:AddUV() self.uv += 1; return self.uv end
 	function m:AddTriangle(a, b, c) assert(self.v[a] and self.v[b] and self.v[c], "triángulo con vértice inexistente"); assert(a ~= b and b ~= c and a ~= c, "triángulo degenerado"); self.t += 1; return self.t end
@@ -29,6 +31,7 @@ roblox.implementMethod("AssetService", "CreateEditableMesh", function()
 	return m
 end)
 local mallas, triangulos = 0, 0
+roblox.implementMethod("AssetService", "CreateDataModelContentAsync", function(_, m) return "Success", m end)
 roblox.implementMethod("AssetService", "CreateMeshPartAsync", function(_, m)
 	assert(m.t > 0 and m.t <= 20000, "malla con " .. m.t .. " triángulos")
 	mallas += 1; triangulos += m.t
@@ -42,8 +45,9 @@ function Azar.new(s) return setmetatable({ s = s % 2147483647 }, Azar) end
 function Azar:NextNumber(a, b) self.s = (self.s * 48271 + 11) % 2147483647; local x = self.s / 2147483647; return (a or 0) + ((b or 1) - (a or 0)) * x end
 function Azar:NextInteger(a, b) return math.floor(self:NextNumber(a, b + 0.999)) end
 function Azar:NextUnitVector() return V3.new(self:NextNumber(-1, 1), self:NextNumber(-1, 1), self:NextNumber(-1, 1) + 0.001).Unit end
-local ent = { game = game, workspace = workspace, Random = Azar, Content = { fromObject = function(o) return o end }, warn = warn }
-for _, k in { "Instance", "Vector3", "Vector2", "CFrame", "Color3", "ColorSequence", "ColorSequenceKeypoint", "NumberSequence", "NumberSequenceKeypoint", "NumberRange", "Enum", "UDim2" } do ent[k] = roblox[k] end
+local ent = { game = game, workspace = workspace, Random = Azar, Content = { fromObject = function(o) return o end }, warn = warn, task = task }
+for _, k in { "Instance", "Vector3", "Vector2", "CFrame", "Color3", "ColorSequence", "ColorSequenceKeypoint", "NumberSequence", "NumberSequenceKeypoint", "NumberRange", "UDim2" } do ent[k] = roblox[k] end
+ent.Enum = setmetatable({ CreateContentResult = { Success = "Success" } }, { __index = function(_, k) return roblox.Enum[k] end })
 local function carga(r) return luau.load(fs.readFile(r), { debugName = r, environment = ent })() end
 local Efecto, D = carga(aqui .. "../roblox/Efecto.luau"), carga(dir .. "/Datos.luau")
 local peor, comparados = 0, 0
@@ -107,7 +111,7 @@ for _, calidad in { "Bajo", "Alto" } do
 				esperadas += math.max(1, math.round((c.n or 26) * (calidad == "Alto" and 1 or 0.375)))
 			end
 		end
-		for _, p in raiz:GetChildren() do
+		for _, p in raiz:GetDescendants() do
 			if p.Name == "Cristal" then assert(p:IsA("MeshPart")); agujas += 1 end
 			if p.Name:match("^Arma_") then armas += 1 end
 		end
@@ -138,7 +142,9 @@ for id, actor in D.actores do
 	datos.nombre, datos.actores = "avatar", { [id] = actor }
 	datos.capas = { { tipo = "rastro", t = { 0.1, 0.3 }, de = { id, "abi" } } }
 	local e = Efecto.crear(datos, { [id] = modelo })
-	local copia = workspace.Efecto_avatar:FindFirstChildOfClass("Model")
+	-- Con línea de contorno, cada actor va dentro de su propio modelo.
+	local function casa() return workspace.Efecto_avatar:FindFirstChild("Actor_" .. id) or workspace.Efecto_avatar end
+	local copia = casa():FindFirstChildOfClass("Model")
 	assert(copia, "no se clonó el modelo R15")
 	local rastro = copia.LeftLowerArm:FindFirstChildOfClass("Trail")
 	e.paso(0.2)
@@ -159,7 +165,7 @@ for id, actor in D.actores do
 		e.paso(t)
 		local abd = Efecto._marcos(actor, t).abd
 		local n = 0
-		for _, p in workspace.Efecto_avatar:GetChildren() do
+		for _, p in casa():GetChildren() do
 			if not p:IsA("BasePart") then continue end
 			if p.Name == "Filo" then -- espada sencilla: tiene que ir en la mano
 				assert(actor.arma, "espada que nadie ha pedido")
@@ -183,7 +189,7 @@ for id, actor in D.actores do
 		sinMallas = true
 		e = Efecto.crear(datos, { [id] = modelo })
 		e.paso(1.5)
-		local mango = workspace.Efecto_avatar.Arma_1
+		local mango = casa().Arma_1
 		assert(mango:IsA("Part") and mango.Size.Z < 0.3 and mango.Size.Y > 1.5, "mango de repuesto")
 		local mano = Efecto._marcos(actor, 1.5).abd * V3.new(0, -1, -0.05)
 		local agarre = mango.CFrame:PointToObjectSpace(mano)
@@ -198,6 +204,7 @@ for _, repuesto in { false, true } do
 	sinMallas = repuesto
 	local datos, antes = table.clone(D), mallas
 	datos.nombre, datos.actores = "agujas", {}
+	datos.lugar = nil
 	datos.capas = {
 		{ tipo = "cristales", t = 0, pos = { 0, 0, 0 }, n = 1, rompe = 1 },
 		{ tipo = "cristales", t = 0.6, pos = { 20, 0, 0 }, n = 1 },
@@ -227,6 +234,7 @@ end
 do
 	local datos, normal = table.clone(D), {}
 	datos.nombre, datos.actores, datos.duracion = "rocas", {}, 3
+	datos.lugar = nil
 	for _, escala in { 1, 4.4, 5 } do
 		datos.capas = { { tipo = "escombros", t = 0, n = 6, pos = { 0, 0, 0 }, vel = 10, tam = escala } }
 		local e = Efecto.crear(datos, { calidad = "Alto" })

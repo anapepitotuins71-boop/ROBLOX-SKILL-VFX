@@ -67,14 +67,14 @@ Extras: cualquier capa admite `paleta` propia. `haz` admite `sentido: -1` y `lar
 ## Peleas
 
 `_Pelea` (en `recetas.py`) monta un duelo: `pose(quién, t, nombre, x, z)`, `golpe(t, quién, (x, z), fuerza, marco)` y `suelo(t, quién, x, fuerza)`. Cada golpe pone solo su luz, chispas, onda, líneas, temblor, pausa y sonido. Copia `duelo_salar` y cambia la coreografía.
-- Los personajes van en `LUCHADORES` (colores por miembro y piezas: `caja cono aro luna tela`) y los escenarios en `LUGARES`. **Diseña personajes originales.**
+- Los personajes van en `LUCHADORES` (colores por miembro y piezas: `caja cono aro luna tela`) y los escenarios en `LUGARES`. **Diseña personajes originales** con fichas (`personajes.md`).
 - **Usa `ataca(t, quién, golpe, fuerza)`** para cada golpe: `directo directo_i croche cuerpo gancho patada rodillazo martillo`. Pone el impulso, apunta el puño para que toque de verdad, sigue el recorrido y hace reaccionar al rival. `bloquea=True` si lo para; `marco=True` solo en los dos o tres grandes.
 - Los luchadores tienen el cuerpo articulado (`ART` en `recetas.py`): `tor` gira los hombros, `cod` y `rod` doblan codos y rodillas. Un golpe sin giro de hombros ni brazo atrás parece una caricia.
 - Entre golpe y golpe, 0,30-0,45 s: con menos no se lee, con más se cae el ritmo.
 - **Un plano nuevo cada segundo y medio como mucho**: general, cerrado siguiendo a los dos (`plano`), bajo, cenital para una caída y muy cerca para un choque.
 - Distancia entre torsos en un puñetazo: unos 2,5 studs. Al cruzarse, da a uno `y` distinto de 0.
 - Alterna quién gana, cambia de sitio cada 3 s y reserva `fuerza` por encima de 1 para el final.
-- En el juego, si pasas `atacante`/`victima` con los nombres de los actores (`jara`, `onix`…) se usa el avatar del jugador; si no, el personaje de la skill. El escenario (`lugar`) es solo para el vídeo.
+- En el juego, si pasas `atacante`/`victima` con los nombres de los actores (`jara`, `onix`…) se usa el avatar del jugador; si no, el personaje de la skill. El escenario (`lugar`) también viaja a Roblox; `lugar = false` lo quita.
 
 ## Actores
 
@@ -84,7 +84,7 @@ Extras: cualquier capa admite `paleta` propia. `haz` admite `sentido: -1` y `lar
 
 `giro` = hacia dónde mira en grados · `incl` = inclinación al frente · `bi`/`bd` brazos y `pi`/`pd` piernas izquierda y derecha = [al frente, hacia fuera]; 90 al frente es horizontal · `cab` = [abajo, a un lado]. Hay poses hechas en `POSES` (`scripts/recetas.py`); cópialas y retócalas. Un tramo de menos de 0,3 s se interpreta como golpe y llega acelerando. `vaiven`: `[desde, hasta, grados]` balancea un cuerpo colgado.
 
-Los personajes de cualquier receta pasan solos a cuerpo articulado (codos, rodillas, manos y botas). `"articulado": false` en el guion lo desactiva. Quien lleva `celdas` conserva el cuerpo simple, porque su piel se calcula sobre él.
+Las poses se escriben con codos y rodillas y pasan solas a R6: manos y pies van al mismo sitio y cada golpe sigue tocando. `"cuerpo": "articulado"` conserva las articulaciones (R15 en Roblox). Quien lleva `celdas` conserva el cuerpo simple, porque su piel se calcula sobre él.
 
 La víctima lleva además `celdas`: `{"contacto": 2.6, "desde": "cabeza", "vel_grieta": 2.3, "retardo": 0.75, "modo": "desintegrar" | "estallar", "fin": [6, 13]}`.
 
@@ -99,3 +99,7 @@ El motor ya une las poses con una curva continua, retrasa un poco cabeza y brazo
 - Nadie aparece ya colocado: que entre andando (`paso_i`, `paso_d`), saltando o girando.
 - Una idea nueva cada segundo y medio. Si nada cambia durante dos segundos, recorta.
 - Entrega el vídeo a 30 fps. A 15 cualquier efecto parece pesado. Los golpes llevan desenfoque de movimiento solos.
+
+## Destrucción a lo grande
+
+`monte_partido.py` trae piezas reutilizables: `edificio(x, y, ancho, fondo, pisos, t0, lado, nivel)` revienta en una planta y desploma las de arriba; `monte_i`/`monte_d` son dos mitades de montaña que se abren con `claves` y `gira_en`. En `solidos`, un color con cuarto valor da luz propia (ventanas). Lanza los cascotes hacia +Y: hacia −Y tapan la cámara. Cada trozo suelto son dos mallas en Roblox; no pases de unos 250 trozos.

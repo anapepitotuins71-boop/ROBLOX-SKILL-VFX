@@ -37,5 +37,8 @@ Son útiles para saber si una vuelta mejora la anterior, no como porcentaje de �
 ## 6. Repetir
 Arregla la peor zona y vuelve a comparar los mismos instantes. Para cuando dos vueltas seguidas no mejoren o cuando todo el inventario esté en `igual`, `parecido` o `imposible`. Mínimo tres vueltas.
 
-## 7. Entregar con honradez
+## 7. Pasarlo a Roblox
+La réplica se compara también en el juego: `studio.py comparar` con los mismos instantes. Lo que cuadra en Blender y no en Roblox se arregla en `Efecto.luau` o `mallas.py`, no se deja anotado.
+
+## 8. Entregar con honradez
 Enseña la lámina de comparación, las notas del primer y del último intento y las filas que quedaron en `parecido` o `imposible`, con el motivo. Suele ser imposible en Roblox: simulación real de fluidos o telas, volumetría densa, reflejos exactos y millones de partículas.

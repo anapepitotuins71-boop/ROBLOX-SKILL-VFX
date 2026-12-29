@@ -1,6 +1,6 @@
 ---
 name: roblox-vfx-creator
-description: Crea efectos visuales y ejecuciones cinematográficas para Roblox usando solo Blender (gratis, sin servicios de pago), con acabado profesional aunque el prompt sea pobre, y también replica un efecto a partir de un vídeo o una imagen de referencia. Úsala siempre que se pida un VFX, efecto, habilidad, ataque, finisher, ejecución, KO, aura, transformación, explosión, haz, rayo, tajo, impacto, magia o cinemática de Roblox, o "hazlo como en este vídeo", aunque no se diga la palabra VFX. Entrega vídeo de prueba, texturas propias y el módulo Luau que lo reproduce en el juego.
+description: Crea efectos visuales y ejecuciones cinematográficas para Roblox usando solo Blender (gratis, sin servicios de pago), con acabado profesional aunque el prompt sea pobre, y también replica un efecto a partir de un vídeo o una imagen de referencia. Úsala siempre que se pida un VFX, efecto, habilidad, ataque, finisher, ejecución, KO, aura, transformación, explosión, haz, rayo, tajo, impacto, magia o cinemática de Roblox, o "hazlo como en este vídeo", aunque no se diga la palabra VFX. Todo se hace en Blender y sale siempre jugable en Roblox: geometría, animación, cámara, luz y personajes en R6, en una place lista para darle a Play.
 ---
 
 # Creador de VFX para Roblox (solo Blender)
@@ -10,6 +10,21 @@ Un único guion (`efecto.json`) se renderiza en Blender y se reproduce en Roblox
 `S` es la carpeta de esta skill. Hacen falta `blender` 5.x, `python3` con numpy y Pillow, `ffmpeg` y, para la prueba final, `lune`.
 
 **Carpeta de trabajo:** dentro del proyecto o del directorio personal, nunca `/tmp`. Blender en Flatpak tiene su propio `/tmp` y no vería los archivos.
+
+## Regla principal: de Blender a Roblox, siempre
+
+La persona quiere **verlo y jugarlo en Roblox**. Un vídeo o una lámina de Blender no es una entrega: es tu borrador.
+1. Todo se crea en Blender por código: personajes, poses, escenario, cielo y cámara.
+2. `exportar.py` saca esa misma geometría (`Mallas/`) y esos movimientos (`Datos.luau`).
+3. `empaquetar.luau` crea la place lista para abrir. Entrégala **en todos los encargos**.
+4. Con Studio conectado, `studio.py comparar` pone el mismo instante de Blender y de Roblox uno encima del otro. Míralo y corrige lo que no coincida. `studio.py fluidez` tiene que dar cerca de 60 fps y ningún tirón en la segunda vuelta.
+5. No hagas el vídeo completo (`video.sh`) si no lo piden.
+
+Si algo se ve en Blender y no en Roblox, no está terminado. Si Studio no está conectado, dilo: «falta verlo en Roblox».
+
+## Personajes en R6
+
+El cuerpo de serie es **R6** (seis bloques) en Blender y en Roblox. `"cuerpo": "articulado"` da codos y rodillas, que en Roblox es R15: úsalo solo si lo piden. Los personajes se describen en una ficha (`references/personajes.md`) y se ponen con `"personajes": {"jara": "ficha.json"}`. Revísalos con la receta `ficha` antes de animarlos. Hay cuatro hechos en `personajes/`: `gris_claro`, `gris_medio`, `nara` y `tizon`.
 
 ## Reglas para no perder calidad, uses el agente que uses
 
@@ -33,6 +48,8 @@ Quien pide «hazme un ataque guapo» espera que decidas tú. No devuelvas pregun
 | espada, katana, corte, dash, ninja, garra | `tajo` |
 | círculo mágico, invocar, portal, ritual, hechizo, sello | `invocacion` |
 | pelea, anime, duelo, dos rivales, combate aéreo | `duelo_salar` (puños, atardecer), `duelo_marea` (noche, en el aire) o `duelo_geoda` (armas pesadas y cristales) |
+| escena sin personajes, ruinas, ritual del lugar | `brasero` |
+| pelea larga, ciudad, edificios que caen, montaña, mucha destrucción | `monte_partido` (23 s, de noche) |
 | nada claro | `ejecucion` si hay dos personajes; si no, `transformacion` |
 
 - **paleta**: `patina astral jade coral oro fuego hielo rayo vacio sangre veneno sagrado agua naturaleza`, o una propia (abajo). Si no dicen color, dedúcelo del tema: demonio → `sangre`, ángel → `sagrado`, sombra → `vacio`.
@@ -79,7 +96,7 @@ blender -b --python-exit-code 1 -P S/scripts/revisar.py -- efecto.json
 
 Tiene que decir `REVISIÓN sin fallos`. Un primer plano corto que corta a alguien puede ser una decisión; lo demás se arregla.
 
-Vídeo completo con sonido (por partes en paralelo; tarda minutos: lánzalo en segundo plano):
+Vídeo completo con sonido, **solo si lo piden** (tarda minutos: lánzalo en segundo plano):
 
 ```bash
 S/scripts/video.sh efecto.json DIR 30 720
@@ -105,7 +122,7 @@ Para que una imagen o un vídeo **suyos** (un logo, un dibujo, una grabación) s
 
 Sigue `references/replica.md`: inventario de detalles, reconstrucción, comparación medida y otra vuelta. No prometas el 100 %: entrega la medida y la lista de lo que no coincide.
 
-Si la referencia es obra de otra persona (el efecto de otro creador, un anime, un juego), aprende su **técnica** —capas, ritmo, luz, cámara, sonido— y haz una pieza **original**: otro diseño, otros personajes, otros colores y texturas generadas aquí. Dilo al principio. No calques personajes conocidos ni copies texturas ajenas.
+Si la referencia es obra de otra persona (el efecto de otro creador, un anime, un juego), aprende su **técnica** —capas, ritmo, luz, cámara, sonido— y haz una pieza **original**: otro diseño, otros personajes, otra puesta en escena, otros colores y texturas generadas aquí. Dilo al principio. No calques personajes conocidos ni copies texturas ajenas.
 
 ## 4. Sombreado y materiales
 
@@ -116,28 +133,43 @@ Lee `references/materiales.md` antes de tocar materiales, luz o etalonado, o si 
 ```bash
 blender -b --python-exit-code 1 -P S/scripts/exportar.py -- efecto.json --salida DIR/roblox
 lune run S/scripts/probar.luau DIR/roblox
+lune run S/scripts/empaquetar.luau DIR/roblox DIR/place.rbxl      # se abre y se juega; admite varios efectos
+python3 S/scripts/studio.py comparar efecto.json DIR/roblox --tiempos 1.9,4.1 --salida DIR   # con Studio abierto
+python3 S/scripts/studio.py fluidez DIR/roblox
 ```
 
 `probar.luau` recorre el efecto entero con las clases reales de Roblox, compara el movimiento con el de Blender y comprueba que no quede nada suelto. Tiene que acabar en `BIEN`. No juzga el aspecto.
 
-Entrega `Efecto.luau` (de `S/roblox/`), `Datos.luau` y `texturas/`. Se usa así, en el cliente:
+Para meterlo en un juego que ya existe hacen falta `Efecto.luau` (de `S/roblox/`), `Datos.luau` y la carpeta `Mallas/`:
 
 ```lua
-local Efecto = require(script.Efecto)
-Efecto.reproducir(require(script.Datos), {
+-- Servidor, una vez al arrancar. Mallas va en ServerScriptService: solo la usa el servidor.
+require(RS.Efecto).preparar(require(RS.Datos), script.Mallas)
+
+-- Cliente, al entrar: trae las mallas por adelantado.
+task.spawn(Efecto.cargar, Datos)
+
+-- Cliente, cuando toque:
+Efecto.reproducir(Datos, {
 	origen = CFrame.new(posicionDelSuelo) * CFrame.Angles(0, giro, 0), -- el atacante mira a +X
-	atacante = modeloAtacante, victima = modeloVictima, -- cualquier avatar, R6 o R15
+	jara = modeloDelJugador, -- opcional: el avatar en lugar del personaje de la ficha
 	calidad = "Medio", reducir = false,
+	lugar = true, -- false: sin escenario ni cielo, para usarlo dentro de tu mapa
+	camara = true, -- false: el jugador sigue moviéndose y lo ve desde dentro
 	alMarcar = function(nombre) end, -- "golpe" y "fin": engancha ahí sonidos y daño visual
 })
 ```
 
+- **Las mallas las hace el servidor, nunca el cliente.** El dispositivo del jugador tiene muy poca memoria para mallas editables (medido en un Studio: cero). Si falta `preparar()`, el efecto sale con cajas de repuesto y pierde todo su aspecto.
+- La línea de tinta va en una malla aparte sin sombra. Dentro de la misma, oscurece la pieza entera.
+- El neón de Roblox satura: un naranja sale amarillo. Usa `neon()` en `Efecto.luau`.
+- Antes de comparar, que no haya otro script reproduciendo un efecto. La herramienta avisa.
 - **El servidor decide** el KO y el daño, y avisa a los clientes con un RemoteEvent. El módulo solo dibuja.
-- Las piezas rotas se crean con `EditableMesh`: **no hay que subir mallas**. En un juego publicado hay que activar «Allow Mesh / Image APIs» en Experience Settings → Security. Si está apagado, usa cajas.
+- **No hay que subir mallas.** En un juego publicado hay que activar «Allow Mesh / Image APIs» en Experience Settings → Security.
 - Las texturas mejoran mucho el resultado pero hay que subirlas a la cuenta: **pide permiso antes**, porque quedan como recursos permanentes. Se pasan en `texturas = { copo = "rbxassetid://…", chispa = …, destello = …, humo = …, llama = …, vetas = …, astro = … }`. Sin ellas usa las que trae Roblox.
 - Respeta las normas del proyecto (`AGENTS.md`, `CLAUDE.md`) sobre quién puede tocar Studio y qué carpetas.
 - Si hay conexión con Studio y permiso, pruébalo ahí y captura los mismos instantes que en Blender. Si no, di claramente que falta verlo en Roblox.
 
 ## Al entregar
 
-Di qué receta, paleta y final elegiste, enseña el vídeo o la lámina, y separa lo comprobado (Blender, prueba con Lune) de lo que no (Studio, móvil, varios jugadores).
+Da la place lista para abrir, di qué receta, paleta y final elegiste, enseña la comparación Blender/Roblox, y separa lo comprobado (Blender, prueba con Lune) de lo que no (Studio, móvil, varios jugadores).

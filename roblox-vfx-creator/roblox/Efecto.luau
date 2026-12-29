@@ -8,6 +8,7 @@
 local AssetService = game:GetService("AssetService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Efecto = {}
@@ -42,6 +43,8 @@ local function ventana(t, a, b, e, s) return tramo(t, a, a + (e or 0.25)) * (1 -
 local function lerp(a, b, k) return a + (b - a) * k end
 local function color(c) return C3(c[1], c[2], c[3]) end
 local function claro(c, k) return c:Lerp(C3(1, 1, 1), k) end
+-- El neón de Roblox multiplica la luz y satura: un naranja sale amarillo. Se le da un color más hondo para que se vea el de Blender.
+local function neon(c) return C3(c.R ^ 2.8, c.G ^ 2.8, c.B ^ 2.8) end
 
 local function pieza(clase, props)
 	local p = Instance.new(clase)
@@ -50,10 +53,21 @@ local function pieza(clase, props)
 	return p
 end
 
--- Malla creada al vuelo: no hay que subir nada. Si las API de malla están apagadas devuelve nil y se usa una pieza simple.
-local function malla(vertices, triangulos, uvs, tonos)
+-- Las mallas editables tienen un límite de memoria muy bajo en el dispositivo del jugador (a veces, cero). Por eso
+-- las hace el servidor con Efecto.preparar() y el cliente solo las clona. «cuece» pasa la malla editable a contenido
+-- fijo y libera la editable enseguida: sin eso, a la décima malla ya no cabe ninguna.
+local function cuece(em)
+	local r, contenido = AssetService:CreateDataModelContentAsync(Content.fromObject(em))
+	if r ~= Enum.CreateContentResult.Success then em:Destroy(); error("malla sin sitio: " .. tostring(r)) end
+	local p = AssetService:CreateMeshPartAsync(contenido, { CollisionFidelity = Enum.CollisionFidelity.Box, RenderFidelity = Enum.RenderFidelity.Precise })
+	em:Destroy()
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	return p
+end
+local function fabrica(vertices, triangulos, uvs, tonos)
 	local ok, r = pcall(function()
 		local em = AssetService:CreateEditableMesh()
+		if not em then return nil end
 		local ids, us, colores = {}, {}, tonos and {}
 		for i = 1, #vertices, 3 do table.insert(ids, em:AddVertex(V3(vertices[i], vertices[i + 1], vertices[i + 2]))) end
 		if uvs then for i = 1, #uvs, 2 do table.insert(us, em:AddUV(Vector2.new(uvs[i], uvs[i + 1]))) end end
@@ -71,14 +85,55 @@ local function malla(vertices, triangulos, uvs, tonos)
 				em:SetFaceColors(f, idsColor)
 			end
 		end
-		return AssetService:CreateMeshPartAsync(Content.fromObject(em), { CollisionFidelity = Enum.CollisionFidelity.Box })
+		return cuece(em)
 	end)
-	if ok and r then
-		r.Anchored, r.CanCollide, r.CanQuery, r.CanTouch, r.CastShadow = true, false, false, false, false
-		return r
-	end
-	return nil
+	return ok and r or nil
 end
+-- Texto de exportar.py -> malla de Blender, con su color por vértice.
+local B64 = {}
+for i = 1, 64 do B64[string.byte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", i)] = i - 1 end
+local function bytes(s)
+	local fin = #s
+	while string.byte(s, fin) == 61 do fin -= 1 end
+	local b, j = buffer.create(fin * 3 // 4), 0
+	for i = 1, fin, 4 do
+		local c1, c2, c3, c4 = string.byte(s, i, i + 3)
+		local v = B64[c1] * 262144 + B64[c2] * 4096 + (B64[c3] or 0) * 64 + (B64[c4] or 0)
+		buffer.writeu8(b, j, v // 65536)
+		if i + 2 <= fin then buffer.writeu8(b, j + 1, v // 256 % 256) end
+		if i + 3 <= fin then buffer.writeu8(b, j + 2, v % 256) end
+		j += 3
+	end
+	return b
+end
+local function deBlender(q)
+	local em = AssetService:CreateEditableMesh()
+	if not em then error("sin memoria para mallas") end
+	local v, t, ids, col, paleta = bytes(q.v), bytes(q.t), table.create(q.nv), table.create(q.nv), {}
+	for i = 0, q.nv - 1 do
+		local o = i * 9
+		ids[i] = em:AddVertex(V3(
+			(buffer.readu16(v, o) / 65535 - 0.5) * q.tam[1],
+			(buffer.readu16(v, o + 2) / 65535 - 0.5) * q.tam[2],
+			(buffer.readu16(v, o + 4) / 65535 - 0.5) * q.tam[3]))
+		-- Tonos de 6 bits por canal: a la vista es lo mismo y se reutilizan muchos colores.
+		local r, g, b = buffer.readu8(v, o + 6) // 4, buffer.readu8(v, o + 7) // 4, buffer.readu8(v, o + 8) // 4
+		local k = r * 4096 + g * 64 + b
+		if not paleta[k] then paleta[k] = em:AddColor(C3(r / 63, g / 63, b / 63), 1) end
+		col[i] = paleta[k]
+	end
+	for i = 0, q.nt - 1 do
+		local a, b, c = buffer.readu16(t, i * 6), buffer.readu16(t, i * 6 + 2), buffer.readu16(t, i * 6 + 4)
+		local f = em:AddTriangle(ids[a], ids[b], ids[c])
+		em:SetFaceColors(f, { col[a], col[b], col[c] })
+	end
+	local p = cuece(em)
+	p.Name = q.k
+	if q.l then p:SetAttribute("Linea", true) end -- la línea de tinta nunca hace sombra
+	p:SetAttribute("Centro", V3(q.lo[1] + q.tam[1] / 2, q.lo[2] + q.tam[2] / 2, q.lo[3] + q.tam[3] / 2))
+	return p
+end
+Efecto._deBlender = deBlender
 
 -- exportar.py añade al final las cuatro mallas de arma_bm (mango, dos metales
 -- y luz). «arma» solo indica el filo antiguo. No copiar los guantes del personaje.
@@ -105,7 +160,7 @@ local function cajaArma(vertices)
 end
 
 -- Conserva el avatar en el esqueleto de la escena. Sin modelo usa el aspecto exportado.
-local function cuerpo(modelo, raiz, aspecto, art)
+local function cuerpo(modelo, raiz, aspecto, art, malla, propia)
 	local rig, tam = art and R15 or R6, art and ART or TAM
 	local partes, extra, visto = {}, {}, nil
 	local telas = {}
@@ -170,12 +225,27 @@ local function cuerpo(modelo, raiz, aspecto, art)
 		if art then for m, p in partes do p.Size = tam[m] end end
 		visto.Parent = raiz
 	end
-	if aspecto then
+	-- Cuerpo de Blender: una malla por miembro, con su ropa, su línea y su sombra ya puestas.
+	local deBlender = false
+	if not visto then
+		for m, p in partes do
+			for _, clase in { "cuerpo", "luz" } do
+				for _, x in propia(clase, m) do
+					deBlender = true
+					x.Material, x.Parent = clase == "luz" and Enum.Material.Neon or Enum.Material.SmoothPlastic, raiz
+					x.CastShadow = clase == "cuerpo" and not x:GetAttribute("Linea")
+					table.insert(extra, { x, m, CF(x:GetAttribute("Centro")), clase == "cuerpo" })
+				end
+			end
+		end
+		if deBlender then for _, p in partes do p.Transparency, p.CastShadow = 1, false end end
+	end
+	if aspecto and not (deBlender and #aspecto.telas == 0) then
 		local inicio = inicioArma(aspecto.piezas, art and "abd" or "bd")
 		for i, q in aspecto.piezas do
 			local arma = inicio and i >= inicio
-			if visto and not arma then continue end
-			local x = q[14] and malla(q[14], q[15]) or pieza("Part", {})
+			if (visto and not arma) or deBlender then continue end
+			local x = q[14] and malla(q[14], q[15], nil, nil, "aspecto_" .. (aspecto.id or "") .. "_" .. i) or pieza("Part", {})
 			local tam = V3(q[5], q[6], q[7])
 			local localCF = CF(q[2], q[3], q[4], q[8], q[9], q[10], q[11])
 			if arma and x:IsA("Part") then
@@ -196,7 +266,7 @@ local function cuerpo(modelo, raiz, aspecto, art)
 			end
 		end
 	end
-	return partes, extra, telas
+	return partes, extra, telas, deBlender
 end
 
 -- Mismo cálculo que en motor.py (canal, interpola_pose, marcos): curva continua en posición y velocidad, con rebote al llegar.
@@ -243,14 +313,27 @@ local function prepara(claves)
 	end
 	return { ts = ts, c = c }
 end
+-- Una pose con «corte» empieza de cero: el personaje cambia de sitio sin arrastre ni rebote.
+local function tramosDe(claves)
+	local L, q = {}, nil
+	for i, k in claves do
+		if not q or k[2].corte then q = {}; table.insert(L, q) end
+		table.insert(q, k)
+	end
+	for i, x in L do L[i] = { t = x[1][1], d = prepara(x) } end
+	return L
+end
 local function interpola(A, t, p)
-	A._c = A._c or prepara(A.poses)
+	A._c = A._c or tramosDe(A.poses)
 	p = p or {}
-	for n, es in A._c.c do
+	local plano = A._c[1].d
+	for i = 2, #A._c do if t >= A._c[i].t then plano = A._c[i].d end end
+	for n, es in plano.c do
+		if n == "corte" then continue end
 		local lim, g = 300, 0.5
 		if n == "pos" then lim, g = 5, 0.18 end
 		local q = p[n] or {}
-		for e, xs in es do q[e] = canal(A._c.ts, xs, t - (A.articulado and 0 or RETRASO[n] or 0), lim, g) end
+		for e, xs in es do q[e] = canal(plano.ts, xs, t - (A.articulado and 0 or RETRASO[n] or 0), lim, g) end
 		p[n] = q
 	end
 	local v = A.vaiven
@@ -344,8 +427,33 @@ function Efecto.crear(D, op)
 	local azar = Random.new(D.semilla)
 	local raiz = Instance.new("Folder")
 	raiz.Name = "Efecto_" .. D.nombre
-	raiz.Parent = workspace
+	local cociendo = op.cociendo -- carpeta del servidor: aquí solo se hacen las mallas, no se dibuja nada
+	raiz.Parent = not cociendo and workspace or nil
 	local pasos, cierres, actores = {}, {}, {}
+	local deposito = not cociendo and (op.mallas or ReplicatedStorage:FindFirstChild("EfectoMallas_" .. D.nombre)) or nil
+	local function malla(vertices, triangulos, uvs, tonos, clave)
+		local hecha = deposito and clave and deposito:FindFirstChild(clave)
+		if hecha then return hecha:Clone() end
+		if deposito then warn("[Efecto] el servidor no preparó la malla «" .. tostring(clave) .. "»") end
+		local p = fabrica(vertices, triangulos, uvs, tonos)
+		if cociendo and p and clave and not cociendo:FindFirstChild(clave) then
+			local q = p:Clone()
+			q.Name, q.Parent = clave, cociendo
+		end
+		return p
+	end
+	-- Mallas exportadas de Blender con ese nombre (una grande puede venir en varias partes).
+	local porNombre = {}
+	for _, x in deposito and deposito:GetChildren() or {} do
+		local L = porNombre[x.Name] or {}
+		porNombre[x.Name] = L
+		table.insert(L, x)
+	end
+	local function deposita(nombre)
+		local L = {}
+		for i, x in porNombre[nombre] or {} do L[i] = x:Clone() end
+		return L
+	end
 	local tex = {}
 	for k, v in PROPIAS do tex[k] = v end
 	for k, v in op.texturas or {} do tex[k] = v end
@@ -378,7 +486,16 @@ function Efecto.crear(D, op)
 
 	---------------------------------------------------------------- actores
 	for id, A in D.actores do
-		local partes, extra, telas = cuerpo(op[id], raiz, A.aspecto, A.articulado)
+		local casa = raiz
+		local conMalla = not op[id] and porNombre["cuerpo_" .. id .. "_torso"] ~= nil -- ya trae su línea de tinta
+		if D.contorno and op.contorno ~= false and not conMalla then
+			casa = Instance.new("Model")
+			casa.Name, casa.Parent = "Actor_" .. id, raiz
+			local h = Instance.new("Highlight")
+			h.FillTransparency, h.OutlineColor, h.OutlineTransparency, h.DepthMode, h.Adornee, h.Parent = 1, C3(0.03, 0.03, 0.05), 0, Enum.HighlightDepthMode.Occluded, casa, casa
+		end
+		if A.aspecto then A.aspecto.id = id end
+		local partes, extra, telas, deBlender = cuerpo(op[id], casa, A.aspecto, A.articulado, malla, function(clase, m) return deposita(clase .. "_" .. id .. "_" .. m) end)
 		local est = { marcos = {}, partes = partes }
 		actores[id] = est
 		local lista, marcos = {}, {}
@@ -388,7 +505,7 @@ function Efecto.crear(D, op)
 		local celdas, nucleo = {}, {}
 		if A.celdas then
 			for i, c in A.celdas do
-				local p = malla(c[9], c[10])
+				local p = malla(c[9], c[10], nil, nil, "celda_" .. id .. "_" .. i)
 				if not p then -- sin mallas: una caja del tamaño de la celda
 					local lo, hi = V3(9, 9, 9), V3(-9, -9, -9)
 					for k = 1, #c[9], 3 do local v = V3(c[9][k], c[9][k + 1], c[9][k + 2]); lo, hi = lo:Min(v), hi:Max(v) end
@@ -430,7 +547,8 @@ function Efecto.crear(D, op)
 			end
 			if A.tinte then
 				local k = tramo(t, A.tinte[1], A.tinte[2])
-				for m, p in partes do p.Color = propios[m]:Lerp(P.base, k) end
+				if not deBlender then for m, p in partes do p.Color = propios[m]:Lerp(P.base, k) end end
+				for _, x in extra do if x[4] then x[1].Color = C3(1, 1, 1):Lerp(P.base, k) end end
 			end
 			if A.celdas then
 				if t >= A.contacto and not roto then
@@ -498,9 +616,13 @@ function Efecto.crear(D, op)
 	---------------------------------------------------------------- capas
 	local Capa = {}
 	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity, bloom.Size, bloom.Threshold, bloom.Parent = 0.75, 30, 1.15, Lighting
+	-- A pleno día la escena ya es clara: los mismos destellos la quemarían.
+	local dia = op.dia or (D.lugar and op.lugar ~= false)
+	local luzDia, brilloBase = dia and 0.16 or 1, dia and 0.22 or 0.75
+	bloom.Intensity, bloom.Size, bloom.Threshold, bloom.Parent = brilloBase, dia and 18 or 30, dia and 1.9 or 1.15, not cociendo and Lighting or nil
 	local tono = Instance.new("ColorCorrectionEffect")
-	tono.Contrast, tono.Saturation, tono.Parent = 0.08, 0.08, Lighting
+	local contraste, satura = dia and 0.03 or 0.08, dia and -0.04 or 0.08
+	tono.Contrast, tono.Saturation, tono.Parent = contraste, satura, not cociendo and Lighting or nil
 	table.insert(cierres, function() bloom:Destroy(); tono:Destroy() end)
 	local golpes = {}
 
@@ -515,7 +637,7 @@ function Efecto.crear(D, op)
 			local b, s = i * 2 + 1, ((i + 1) % n) * 2 + 1
 			for _, k in { b, b + 1, s, s, b + 1, s + 1, s, b + 1, b, s + 1, b + 1, s } do table.insert(q, k) end
 		end
-		return malla(v, q) or pieza("Part", { Shape = Enum.PartType.Cylinder, Size = V3(0.05, 2, 2) })
+		return malla(v, q, nil, nil, "aro_" .. math.round(dentro * 1000)) or pieza("Part", { Shape = Enum.PartType.Cylinder, Size = V3(0.05, 2, 2) })
 	end
 	-- Reserva por intervalo, aunque las capas lleguen desordenadas. Solo se comparten
 	-- geometrías compatibles. Se ocultan las salientes antes de activar las entrantes.
@@ -538,7 +660,7 @@ function Efecto.crear(D, op)
 			if not coincide then libre = x; break end
 		end
 		if not libre then
-			local p = dentro and aro(dentro) or pieza(clase, {})
+			local p = dentro and aro(dentro) or porNombre[clase] and deposita(clase)[1] or pieza(clase, {})
 			p.Transparency, p.Parent = 1, raiz
 			libre = { p = p, usos = {} }
 			table.insert(grupo, libre)
@@ -558,13 +680,14 @@ function Efecto.crear(D, op)
 		local a = punto(mundo(c.pos))
 		local l = Instance.new("PointLight")
 		l.Color, l.Range, l.Brightness, l.Shadows, l.Parent = P.luz, 40, 0, true, a
-		local e = emisor(a, { Texture = tex.destello, LightEmission = 1, Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 5 * c.fuerza), NumberSequenceKeypoint.new(0.12, 15 * c.fuerza), NumberSequenceKeypoint.new(1, 0) }), Lifetime = NumberRange.new(c.dura * 0.8), Speed = NumberRange.new(0), ZOffset = 1.5 })
+		local talla = math.min(1.3, c.fuerza) * (dia and 0.26 or 0.8) -- un punto de luz con rayos, no una mancha que tape el golpe
+		local e = emisor(a, { Texture = tex.destello, LightEmission = 1, Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 4 * talla), NumberSequenceKeypoint.new(0.1, 12 * talla), NumberSequenceKeypoint.new(0.4, 4.5 * talla), NumberSequenceKeypoint.new(1, 0) }), Lifetime = NumberRange.new(c.dura * 0.8), Speed = NumberRange.new(0), ZOffset = 1.5 })
 		local hecho = false
 		table.insert(pasos, function(t)
 			local u = t - c.t
-			if u >= 0 and not hecho then hecho = true; e:Emit(op.reducir and 1 or 2) end
+			if u >= 0 and not hecho then hecho = true; e:Emit((op.reducir or dia) and 1 or 2) end
 			local f = (u >= 0 and u < c.dura) and c.fuerza * math.min(1, u / 0.05 + 0.2) * (1 - u / c.dura) ^ 3 or 0
-			l.Brightness = 14 * f
+			l.Brightness = 14 * f * luzDia
 			golpes[c] = op.reducir and 0 or f
 		end)
 	end
@@ -572,12 +695,39 @@ function Efecto.crear(D, op)
 		local a = punto(mundo(c.pos))
 		local l = Instance.new("PointLight")
 		l.Color, l.Range, l.Brightness, l.Parent = P.luz, 16, 0, a
-		table.insert(pasos, function(t) l.Brightness = 2.6 * c.fuerza * ventana(t, c.t[1], c.t[2], 0.4, 1.2) * (1 + 0.06 * math.sin(t * 9) * math.sin(t * 4.3)) end)
+		table.insert(pasos, function(t) l.Brightness = 2.6 * luzDia * c.fuerza * ventana(t, c.t[1], c.t[2], 0.4, 1.2) * (1 + 0.06 * math.sin(t * 9) * math.sin(t * 4.3)) end)
 	end
+	-- Trazos finos de luz con la misma fórmula que Blender: salen, frenan con el aire y caen. Se estiran con su velocidad.
 	function Capa.chispas(c)
-		local e = emisor(punto(mundo(c.pos)), { Texture = tex.chispa, LightEmission = 1, Brightness = 3, Orientation = Enum.ParticleOrientation.VelocityParallel, Size = encoge(0.32, 0.12), Squash = NumberSequence.new(1.2), Lifetime = NumberRange.new(c.vida * 0.35, c.vida), Speed = NumberRange.new(c.vel * 0.25, c.vel), SpreadAngle = Vector2.new(180, 180), Drag = 2.2, Acceleration = V3(0, -13, 0) })
-		local hecho = false
-		table.insert(pasos, function(t) if t >= c.t and not hecho then hecho = true; rafaga(e, c.n) end end)
+		local n = math.clamp(math.round(c.n * 0.6 * cantidad), 6, 140)
+		local uso = turno(c.t, c.t + c.vida + 0.05)
+		local lista, marcos, q, bajo = {}, table.create(n, CF()), {}, c.pos[2] < 1
+		local origen, azar = mundo(c.pos), Random.new(D.semilla + math.round(c.t * 1000))
+		for i = 1, n do
+			local d = azar:NextUnitVector()
+			if bajo then d = V3(d.X, math.abs(d.Y) * 1.3 + 0.1, d.Z) end
+			lista[i] = reserva(uso, "Part")
+			q[i] = { d = O:VectorToWorldSpace(d), v = c.vel * azar:NextNumber(0.25, 1) ^ 1.4, vida = c.vida * azar:NextNumber(0.35, 1), t0 = azar:NextNumber(0, 0.05), an = azar:NextNumber(0.018, 0.05), col = neon(claro(P.brillo, azar:NextNumber(0.05, 0.45))) }
+		end
+		durante(uso, function(t, entra)
+			for i, x in q do
+				local p = lista[i]
+				if entra then p.Material, p.Color, p.Transparency, x.ve = Enum.Material.Neon, x.col, 1, false end
+				local u = t - c.t - x.t0
+				local vivo = u > 0 and u < x.vida
+				if vivo ~= x.ve then x.ve = vivo; p.Transparency = vivo and 0 or 1 end
+				if vivo then
+					local e = math.exp(-2.2 * u)
+					local k = (1 - e) / 2.2
+					local vel = x.d * (x.v * e) - V3(0, 13 * k, 0)
+					local pos = origen + x.d * (0.15 + x.v * k) - V3(0, 13 * (u - k) / 2.2, 0)
+					local f = math.min(1, u / x.vida * 14) * (1 - u / x.vida) ^ 0.85
+					p.Size = V3(x.an * f + 0.012, x.an * f + 0.012, math.max(0.06, vel.Magnitude * 0.095 * (0.35 + 0.65 * f)))
+					marcos[i] = CFrame.lookAt(pos, pos + vel + V3(1e-4, 0, 0))
+				end
+			end
+			workspace:BulkMoveTo(lista, marcos, Enum.BulkMoveMode.FireCFrameChanged)
+		end)
 	end
 	function Capa.copos(c)
 		local _, p = punto(mundo(c.pos))
@@ -600,18 +750,20 @@ function Efecto.crear(D, op)
 	function Capa.onda(c)
 		local uso = turno(c.t, c.t + c.dura)
 		local gira = c.vertical == "frente" and CFrame.Angles(math.pi / 2, 0, 0) or c.vertical and CFrame.Angles(0, 0, math.pi / 2) or CF()
-		for i, d in { 1 - 0.20 * (c.ancho or 1), 1 - 0.045 * (c.ancho or 1) } do
+		-- Tres aros finos superpuestos: el filo claro por fuera y el color perdiéndose hacia dentro, como en Blender.
+		local ancho = math.min(1, c.ancho or 1)
+		for i, d in { 1 - 0.13 * ancho, 1 - 0.05 * ancho, 1 - 0.014 * ancho } do
 			local p = reserva(uso, "aro", d)
 			local s = p.Size
 			if s.X < 0.1 then s = V3(2, 0.05, 2) end
-			local col, cf = claro(P.brillo, i == 2 and 0.45 or 0.05), CF(mundo(c.pos)) * O.Rotation * gira
+			local col, cf = neon(claro(P.brillo, ({ 0.15, 0.25, 0.45 })[i])), CF(mundo(c.pos)) * O.Rotation * gira
 			p.Material = Enum.Material.Neon
 			durante(uso, function(t)
 				p.Color, p.CFrame = col, cf
 				local u = (t - c.t) / c.dura
 				local r = c.radio * salida(u)
-				p.Size = V3(s.X * r, 0.06 + 0.5 * (1 - u), s.Z * r)
-				p.Transparency = 1 - (i == 2 and 0.95 or 0.38) * (1 - u) ^ 1.4
+				p.Size = V3(s.X * r, 0.04 + 0.12 * (1 - u), s.Z * r)
+				p.Transparency = 1 - ({ 0.10, 0.28, 0.85 })[i] * (1 - u) ^ 1.4
 			end)
 		end
 	end
@@ -731,7 +883,7 @@ function Efecto.crear(D, op)
 				for _, r in { 1 - w, 1 } do table.insert(v, math.sin(a) * r); table.insert(v, math.cos(a) * r * 0.55); table.insert(v, r == 1 and 0.005 or 0) end
 				if k < n then local b = k * 2 + 1; for _, z in { b, b + 1, b + 2, b + 2, b + 1, b + 3, b + 2, b + 1, b, b + 3, b + 1, b + 2 } do table.insert(q, z) end end
 			end
-			local p = malla(v, q)
+			local p = malla(v, q, nil, nil, "tajo_" .. i)
 			if p then
 				local s = p.Size
 				local cen = V3(0, (0.55 + 0.55 * math.cos(math.rad(100))) / 2, 0)
@@ -748,8 +900,11 @@ function Efecto.crear(D, op)
 			end
 		end
 	end
+	local grietas = 0
 	function Capa.suelo_roto(c)
 		local bandas, B = {}, 6
+		grietas += 1
+		local suelo, azar = grietas, Random.new(D.semilla * 31 + grietas) -- propio: igual en el servidor y en cualquier calidad
 		for i = 1, B do bandas[i] = { v = {}, q = {} } end
 		local pend = {}
 		for i = 0, 10 do table.insert(pend, { 0, 0, i * TAU / 11 + azar:NextNumber(-0.2, 0.2), c.radio * azar:NextNumber(0.55, 1), 0.13, 0, 0 }) end
@@ -768,11 +923,11 @@ function Efecto.crear(D, op)
 			end
 		end
 		for i, b in bandas do
-			local p = #b.v > 0 and malla(b.v, b.q)
+			local p = #b.v > 0 and malla(b.v, b.q, nil, nil, "grieta_" .. suelo .. "_" .. i)
 			if p then
 				local lo, hi = V3(1e3, 0, 1e3), V3(-1e3, 0, -1e3)
 				for k = 1, #b.v, 3 do local y = V3(b.v[k], 0, b.v[k + 2]); lo, hi = lo:Min(y), hi:Max(y) end
-				p.Material, p.Color, p.Transparency, p.CFrame, p.Parent = Enum.Material.Neon, claro(P.brillo, 0.25), 1, CF(mundo(c.pos) + V3(0, 0.04, 0)) * O.Rotation * CF((lo + hi) / 2), raiz
+				p.Material, p.Color, p.Transparency, p.CFrame, p.Parent = Enum.Material.Neon, neon(claro(P.brillo, 0.35)), 1, CF(mundo(c.pos) + V3(0, 0.04, 0)) * O.Rotation * CF((lo + hi) / 2), raiz
 				table.insert(pasos, function(t)
 					local u = t - c.t
 					local k = tramo(u, (i - 1) / B * 0.4, i / B * 0.4) * (0.35 + 0.65 * math.exp(-u * 0.5)) * (1 - tramo(t, c.fin - 1.4, c.fin))
@@ -781,13 +936,13 @@ function Efecto.crear(D, op)
 			end
 		end
 	end
-	local function rocas(n, uso, escala, f)
+	local function rocas(n, uso, escala, f, tinte)
 		local lista, marcos, q = {}, {}, {}
 		for i = 1, math.max(6, math.round(n * math.min(1, cantidad + 0.25))) do
-			local s = escala * azar:NextNumber(0.18, 0.75) * (azar:NextNumber() < 0.12 and 1.8 or 1)
-			lista[i] = reserva(uso, i % 3 == 0 and "WedgePart" or "Part")
-			local tam = V3(s, s * azar:NextNumber(0.5, 0.9), s * azar:NextNumber(0.6, 1.1))
-			local col = C3(0.25, 0.25, 0.27):Lerp(C3(0.4, 0.38, 0.36), azar:NextNumber())
+			local s = escala * azar:NextNumber(0.10, 0.40) * (azar:NextNumber() < 0.12 and 1.9 or 1)
+			lista[i] = reserva(uso, porNombre.piedra_1 and "piedra_" .. (i % 5 + 1) or i % 3 == 0 and "WedgePart" or "Part")
+			local tam = V3(s, s * azar:NextNumber(0.7, 0.95), s * azar:NextNumber(0.8, 1.1))
+			local col = tinte and color(tinte):Lerp(C3(0, 0, 0), azar:NextNumber(0, 0.2)) or C3(0.25, 0.25, 0.27):Lerp(C3(0.4, 0.38, 0.36), azar:NextNumber())
 			q[i] = { tam = tam, col = col, a = azar:NextNumber(0, TAU), r = azar:NextNumber(), h = azar:NextNumber(), e = azar:NextUnitVector(), w = azar:NextNumber(4, 14), s = s, k = azar:NextNumber(0.35, 1), z = azar:NextNumber(0.7, 2.2) }
 		end
 		local vistas = 0
@@ -808,16 +963,157 @@ function Efecto.crear(D, op)
 			workspace:BulkMoveTo(lista, marcos, Enum.BulkMoveMode.FireCFrameChanged)
 		end)
 	end
+	-- Decorado que actúa: mismas piezas y misma parábola que decorado.py.
+	local G = 30
+	local function solido(f, tam, col)
+		local L, eje = {}, CF()
+		local function pon(clase, t, c, forma)
+			local p = pieza(clase, { Size = t, Color = col, Material = Enum.Material.Concrete, CastShadow = true })
+			if forma then p.Shape = forma end
+			table.insert(L, { p, c })
+		end
+		local cil, tumba = Enum.PartType.Cylinder, CFrame.Angles(0, 0, math.pi / 2)
+		if f == "cil" or f == "tambor" then pon("Part", V3(tam.Y, tam.X, tam.Z), tumba, cil)
+		elseif f == "columna" then
+			local b = tam.Y * math.min(0.10, 1.1 * tam.X / tam.Y)
+			pon("Part", V3(tam.Y, tam.X * 0.86, tam.Z * 0.86), tumba, cil)
+			for _, s in { -1, 1 } do pon("Part", V3(tam.X * 1.24, b * 0.55, tam.Z * 1.24), CF(0, s * (tam.Y / 2 - b * 0.27), 0)) end
+		elseif f == "bola" then pon("Part", tam, eje, Enum.PartType.Ball)
+		elseif f == "fronton" then
+			for _, s in { -1, 1 } do pon("WedgePart", V3(tam.Z, tam.Y, tam.X / 2), CF(s * tam.X / 4, 0, 0) * CFrame.Angles(0, s * math.pi / 2, 0)) end
+		elseif f == "aguja" then
+			for i = 0, 3 do local k = 1 - i * 0.26; pon("Part", V3(tam.Y / 4, tam.X * k, tam.Z * k), CF(0, tam.Y * (i / 4 - 0.375), 0) * tumba, cil) end
+		else pon("Part", tam * (f == "roca" and 0.86 or 1), eje) end
+		return L
+	end
+	function Capa.solidos(c, orden)
+		local a, b = c.t[1], c.t[2]
+		local fijos, sueltos, lista, marcos = {}, {}, {}, {}
+		local grupo = Instance.new("Folder")
+		grupo.Name, grupo.Parent = "Decorado", raiz
+		-- Las piezas de Blender: lo fijo viene unido por color; cada trozo suelto, aparte.
+		local real, k = porNombre["fijo_" .. orden .. "_0"] ~= nil or porNombre["suelto_" .. orden .. "_1"] ~= nil, 0
+		local function deB(nombre)
+			local L = {}
+			for i, x in deposita(nombre) do x.Material, x.CastShadow, L[i] = Enum.Material.Concrete, not x:GetAttribute("Linea"), { x, CF(x:GetAttribute("Centro")) } end
+			return L
+		end
+		if real then
+			for j = 0, #c.colores do for _, x in deB("fijo_" .. orden .. "_" .. j) do x[1].Parent = grupo; table.insert(fijos, { p = x[1], c = x[2], base = CF(), v = true }) end end
+		end
+		for _, q in c.piezas do
+			local base = CF(q[2], q[3], q[4], q[8], q[9], q[10], q[11])
+			if q[13] then k += 1 end
+			if real and not q[13] then continue end
+			local L = real and deB("suelto_" .. orden .. "_" .. k) or solido(q[1], V3(q[5], q[6], q[7]), color(c.colores[q[12]]))
+			for _, x in L do x[1].Parent = grupo; table.insert(q[13] and sueltos or fijos, { p = x[1], c = x[2], base = base, q = q, v = true }) end
+		end
+		local function ver(x, v) if v ~= x.v then x.v = v; x.p.Transparency = v and 0 or 1; x.p.CastShadow = v and not x.p:GetAttribute("Linea") end end
+		local function clave(t)
+			local K = c.claves
+			if not K then return CF() end
+			local f = function(k) return CF(k[2], k[3], k[4], k[5], k[6], k[7], k[8]) end
+			if t <= K[1][1] then return f(K[1]) end
+			for i = 2, #K do if t < K[i][1] then return f(K[i - 1]):Lerp(f(K[i]), tramo(t, K[i - 1][1], K[i][1])) end end
+			return f(K[#K])
+		end
+		for _, x in fijos do x.p.CFrame = O * clave(a) * x.base * x.c end
+		local quietos = false
+		table.insert(pasos, function(t)
+			local dentro = t >= a and t < b
+			for _, x in fijos do ver(x, dentro) end
+			if not dentro then for _, x in sueltos do ver(x, false) end; return end
+			local B = O * clave(t)
+			table.clear(lista); table.clear(marcos)
+			if c.claves or not quietos then for _, x in fijos do table.insert(lista, x.p); table.insert(marcos, B * x.base * x.c) end; quietos = true end
+			for _, x in sueltos do
+				local q = x.q
+				local u, nace, alto = t - q[13], q[21], q[22]
+				local v = not ((nace == 1 and u <= 0) or (nace == -1 and u > 0))
+				ver(x, v)
+				if not v then continue end
+				local f = x.base
+				if u > 0 then
+					local T = (q[15] + math.sqrt(math.max(0, q[15] ^ 2 + 2 * G * math.max(0, q[3] - alto)))) / G
+					local k, d = math.min(u, T), 1 - math.exp(-5 * math.max(0, u - T))
+					local y = u < T and math.max(alto, q[3] + q[15] * k - G / 2 * k * k) or alto
+					f = CF(q[2] + q[14] * (k + 0.16 * d), y, q[4] + q[16] * (k + 0.16 * d)) * CFrame.fromAxisAngle(V3(q[17], q[18], q[19]).Unit, q[20] * (k + 0.10 * d)) * x.base.Rotation
+				end
+				table.insert(lista, x.p); table.insert(marcos, B * f * x.c)
+			end
+			workspace:BulkMoveTo(lista, marcos, Enum.BulkMoveMode.FireCFrameChanged)
+		end)
+	end
+	function Capa.burbuja(c)
+		local f = CF(mundo(c.pos))
+		local n = pieza("Part", { Shape = Enum.PartType.Ball, Material = Enum.Material.SmoothPlastic, Color = P.brillo, Transparency = 1, CFrame = f, Parent = raiz })
+		local g = pieza("Part", { Shape = Enum.PartType.Ball, Material = Enum.Material.ForceField, Color = claro(P.brillo, 0.5), Transparency = 1, CFrame = f, Parent = raiz })
+		table.insert(pasos, function(t)
+			local v, K = t > c.t[1] and t < c.t[2], c.radio
+			n.Transparency, g.Transparency = v and 0.55 or 1, v and 0 or 1
+			if not v then return end
+			local r = t <= K[1][1] and K[1][2] or K[#K][2]
+			for i = 2, #K do if t > K[i - 1][1] and t <= K[i][1] then r = lerp(K[i - 1][2], K[i][2], tramo(t, K[i - 1][1], K[i][1])) end end
+			n.Size, g.Size = V3(2, 2, 2) * math.max(0.03, r), V3(2.02, 2.02, 2.02) * math.max(0.03, r)
+		end)
+	end
+	-- Cielo, sol y terreno del escenario, tal como están en Blender. Al terminar vuelve la luz del juego.
+	if D.lugar and op.lugar ~= false and not cociendo then
+		local L, antes, fuera = D.lugar, {}, {}
+		for _, k in { "Ambient", "OutdoorAmbient", "Brightness", "ClockTime", "GeographicLatitude", "ColorShift_Top", "ExposureCompensation", "EnvironmentDiffuseScale", "EnvironmentSpecularScale" } do antes[k] = Lighting[k] end
+		for _, x in Lighting:GetChildren() do if x:IsA("Atmosphere") or x:IsA("Sky") then table.insert(fuera, x); x.Parent = nil end end
+		local cupula, nuevos = deposita("cielo"), {}
+		if #cupula > 0 then
+			for _, x in cupula do x.Material, x.CFrame, x.Parent = Enum.Material.Neon, O * CF(x:GetAttribute("Centro")), raiz end
+			nuevos[1] = Instance.new("Sky")
+			nuevos[1].CelestialBodiesShown, nuevos[1].StarCount = false, 0
+		else
+			local at = Instance.new("Atmosphere")
+			at.Density, at.Offset, at.Color, at.Decay, at.Glare, at.Haze = 0.36, 0, color(L.horizonte), color(L.horizonte):Lerp(color(L.cenit), 0.35), 0.2, 2.6
+			nuevos[1] = at
+		end
+		for _, x in nuevos do x.Parent = Lighting end
+		-- El sol de Roblox solo se mueve con la hora y la latitud: se busca la pareja que da la dirección de Blender.
+		local meta, mejor, hora, lat = O:VectorToWorldSpace(V3(L.sol[1], L.sol[2], L.sol[3])).Unit, -2, 9, 25
+		pcall(function()
+			for h = 6.25, 17.75, 0.5 do for g = -80, 80, 10 do
+				Lighting.ClockTime, Lighting.GeographicLatitude = h, g
+				local x = Lighting:GetSunDirection():Dot(meta)
+				if x > mejor then mejor, hora, lat = x, h, g end
+			end end
+		end)
+		Lighting.ClockTime, Lighting.GeographicLatitude = hora, lat
+		local cielo = color(L.cenit):Lerp(color(L.horizonte), 0.7)
+		Lighting.Brightness, Lighting.ColorShift_Top, Lighting.ExposureCompensation = 0.8 * (L.fuerza or 3), color(L.luz):Lerp(C3(0, 0, 0), 0.75), 0
+		Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale = 0, 0.1
+		Lighting.Ambient, Lighting.OutdoorAmbient = cielo:Lerp(C3(0.46, 0.45, 0.45), 0.85), cielo:Lerp(C3(0.52, 0.51, 0.51), 0.85)
+		local hay = false
+		for _, k in { "suelo", "aguja", "canto", "mata", "cordillera" } do
+			for _, x in deposita("lugar_" .. k) do
+				x.Material = k == "mata" and Enum.Material.SmoothPlastic or Enum.Material.Slate
+				x.CastShadow, x.CFrame, x.Parent = k == "aguja" and not x:GetAttribute("Linea"), O * CF(x:GetAttribute("Centro")), raiz
+				hay = hay or k == "suelo"
+			end
+		end
+		local s = pieza("Part", { Name = "Suelo", Size = V3(1400, 1, 1400), CFrame = O * CF(0, hay and -0.75 or -0.5, 0), Color = color(L.suelo), Material = Enum.Material.Slate, Parent = raiz })
+		s.CastShadow = false
+		table.insert(cierres, function()
+			for _, x in nuevos do x:Destroy() end
+			for k, v in antes do Lighting[k] = v end
+			for _, x in fuera do x.Parent = Lighting end
+		end)
+	end
 	function Capa.escombros(c)
-		rocas(c.n, turno(c.t, D.duracion - 0.3), math.clamp(c.tam or 1, 0.01, 5), function(t, x)
+		local fin = math.min(c.fin or math.huge, D.duracion - 0.3)
+		rocas(c.n, turno(c.t, fin), math.clamp(c.tam or 1, 0.01, 5), function(t, x)
 			local u = t - c.t
 			local v = V3(math.cos(x.a), x.z, math.sin(x.a)).Unit * c.vel * x.k
 			local tv = 2 * v.Y / 28
 			local q, fr = math.clamp(u, 0, tv), 1 - math.exp(-6 * math.max(0, u - tv))
 			local d = 0.4 + 2.2 * x.r
 			local p = V3(math.cos(x.a) * d + v.X * (q + 0.22 * fr), math.max(x.s * 0.22, v.Y * q - 14 * q * q), math.sin(x.a) * d + v.Z * (q + 0.22 * fr))
-			return CF(mundo(c.pos) + O:VectorToWorldSpace(p)) * CFrame.fromAxisAngle(x.e, x.w * (q + 0.1 * fr)), u > 0 and t < D.duracion - 0.3
-		end)
+			return CF(mundo(c.pos) + O:VectorToWorldSpace(p)) * CFrame.fromAxisAngle(x.e, x.w * (q + 0.1 * fr)), u > 0 and t < fin
+		end, c.color)
 	end
 	function Capa.levitar(c)
 		rocas(c.n, turno(c.t[1], math.huge), 1, function(t, x)
@@ -837,7 +1133,7 @@ function Efecto.crear(D, op)
 			table.insert(uv, i / nu); table.insert(uv, j / nv)
 			if i < nu and j < nv then local b = j * (nu + 1) + i + 1; for _, k in { b, b + 1, b + nu + 1, b + nu + 1, b + 1, b + nu + 2 } do table.insert(q, k) end end
 		end end
-		local p = tex.astro and malla(v, q, uv) or pieza("Part", { Shape = Enum.PartType.Ball })
+		local p = (tex.astro or cociendo) and malla(v, q, uv, nil, "astro") or pieza("Part", { Shape = Enum.PartType.Ball })
 		p.Size = V3(R * 2, R * 2, R * 2)
 		p.Material = c.clase == "sol" and Enum.Material.Neon or Enum.Material.SmoothPlastic
 		p.Color = tex.astro and C3(1, 1, 1) or ({ anillado = P.halo:Lerp(C3(0.72, 0.60, 0.50), 0.55), planeta = C3(0.10, 0.22, 0.36), luna = C3(0.5, 0.49, 0.48), eclipse = C3(0, 0, 0), sol = P.halo })[c.clase]
@@ -928,7 +1224,7 @@ function Efecto.crear(D, op)
 			if i > 0 and i < 5 then triangulo(1, k, j, 0.3, 0.3, 0.3) end
 		end
 		table.insert(v, 0.14); table.insert(v, 0.5); table.insert(v, -0.18)
-		prisma = malla(v, caras, nil, tonos) or pieza("WedgePart", {})
+		prisma = malla(v, caras, nil, tonos, "cristal") or pieza("WedgePart", {})
 		prisma.Name, prisma.Material, prisma.Transparency = "Cristal", Enum.Material.Neon, 1
 		return prisma
 	end
@@ -1078,7 +1374,7 @@ function Efecto.crear(D, op)
 				end
 			end
 		end
-		local domo = malla(v, caras, uv)
+		local domo = malla(v, caras, uv, nil, "domo")
 		local mallaLista = domo ~= nil
 		if domo and tex.escudo then domo.TextureID = tex.escudo end
 		domo = domo or pieza("Part", { Shape = Enum.PartType.Ball })
@@ -1224,7 +1520,7 @@ function Efecto.crear(D, op)
 	end
 	function Capa.estela(c)
 		local n = math.max(2, math.round((c.n or 5) * math.min(1, cantidad + 0.2)))
-		local A, col = D.actores[c.sigue], P.brillo
+		local A, col = D.actores[c.sigue], neon(claro(P.brillo, 0.2))
 		local pose, f = {}, {}
 		for k = 1, n do
 			local retraso = 0.032 * k
@@ -1236,8 +1532,8 @@ function Efecto.crear(D, op)
 				calcula(interpola(A, u, pose), u, A.fase, O, f)
 				for m, p in copia do
 					if entra then
-						p.Size, p.Material, p.Color = tam[m], Enum.Material.ForceField, col
-						p.Transparency = 0.35 + 0.5 * k / n
+						p.Size, p.Material, p.Color = tam[m] * 0.98, Enum.Material.Neon, col
+						p.Transparency = 0.62 + 0.3 * k / n
 					end
 					p.CFrame = caja(f[m], m, A.articulado)
 				end
@@ -1286,12 +1582,12 @@ function Efecto.crear(D, op)
 	end
 	table.insert(cierres, function() marco = nil end)
 
-	for _, c in D.capas do
+	for i, c in D.capas do
 		if Capa[c.tipo] then
 			local antes = {}
 			for k, v in P do antes[k] = v end
 			if c.paleta then for k, v in c.paleta do if type(v) == "table" then P[k] = color(v) end end; if not c.paleta.brillo2 then P.brillo2 = nil end end
-			Capa[c.tipo](c)
+			Capa[c.tipo](c, i)
 			for k in P do P[k] = nil end
 			for k, v in antes do P[k] = v end
 		end
@@ -1328,11 +1624,11 @@ function Efecto.crear(D, op)
 		for _, f in pasos do f(t, cam) end
 		local g = 0
 		for _, v in golpes do g += v end
-		tono.Brightness = math.min(0.35, 0.14 * g)
+		tono.Brightness = math.min(0.35, 0.14 * g) * (dia and 0.25 or 1)
 		-- Fotograma de impacto: un instante en dos tintas.
-		tono.Saturation, tono.Contrast, tono.TintColor = marco and -1 or 0.08, marco and 2.5 or 0.08, marco or C3(1, 1, 1)
+		tono.Saturation, tono.Contrast, tono.TintColor = marco and -1 or satura, marco and 2.5 or contraste, marco or C3(1, 1, 1)
 		marco = nil
-		bloom.Intensity = 0.75 + math.min(1.2, 0.6 * g)
+		bloom.Intensity = brilloBase + math.min(1.2, 0.6 * g) * (dia and 0.25 or 1)
 		return cam, fov
 	end
 	function obj.destruir()
@@ -1342,18 +1638,86 @@ function Efecto.crear(D, op)
 	return obj
 end
 
+-- En el cliente, al entrar en el juego. El jugador no descarga una malla hasta que se dibuja por primera vez, así que se
+-- ponen todas bajo el mapa unos segundos. Conviene llamarla pronto; si no, reproducir() la llama y espera.
+local cargadas = {}
+function Efecto.cargar(D, segundos)
+	local casa, limite = ReplicatedStorage:WaitForChild("EfectoMallas_" .. D.nombre, 5), os.clock() + 25
+	if not casa then return false end
+	while os.clock() < limite and not (casa:GetAttribute("Lista") and #casa:GetChildren() >= casa:GetAttribute("Total")) do task.wait() end
+	if cargadas[casa] then
+		while os.clock() < cargadas[casa] do task.wait() end
+		return true
+	end
+	cargadas[casa] = os.clock() + (segundos or 6)
+	local bajo = Instance.new("Folder")
+	bajo.Name = "EfectoCarga"
+	for i, x in casa:GetChildren() do
+		if x:IsA("BasePart") then
+			local p = x:Clone()
+			p.CFrame, p.Parent = CF(i % 12 * 4, -480, i // 12 * 4), bajo
+			p.Size = p.Size / math.max(1, p.Size.Magnitude / 3)
+		end
+	end
+	bajo.Parent = workspace
+	while os.clock() < cargadas[casa] do task.wait() end
+	bajo:Destroy()
+	return true
+end
+
+-- En el SERVIDOR, una vez al arrancar: monta las mallas de Blender y las deja en ReplicatedStorage para todos.
+-- «modulos» es la carpeta Mallas exportada (o una lista de tablas). Tarda un par de segundos y no frena el juego.
+function Efecto.preparar(D, modulos)
+	local nombre = "EfectoMallas_" .. D.nombre
+	local vieja = ReplicatedStorage:FindFirstChild(nombre)
+	if vieja then vieja:Destroy() end
+	local casa = Instance.new("Folder")
+	casa.Name, casa.Parent = nombre, ReplicatedStorage
+	local lista = {}
+	for _, m in typeof(modulos) == "Instance" and modulos:GetChildren() or modulos or {} do
+		for _, q in typeof(m) == "Instance" and require(m) or m do table.insert(lista, q) end
+	end
+	local faltan, fallos = #lista, 0
+	for _, q in lista do
+		task.spawn(function()
+			local ok, p = pcall(deBlender, q)
+			if ok then p.Parent = casa else fallos += 1; warn("[Efecto] malla " .. q.k .. ": " .. tostring(p)) end
+			faltan -= 1
+		end)
+	end
+	while faltan > 0 do task.wait() end
+	-- Las mallas que cada capa calcula por su cuenta (aros, tajos, grietas, cristales, trozos del cuerpo).
+	local ok, r = pcall(Efecto.crear, D, { cociendo = casa })
+	if ok then r.destruir() else warn("[Efecto] capas: " .. tostring(r)) end
+	casa:SetAttribute("Fallos", fallos)
+	casa:SetAttribute("Total", #casa:GetChildren())
+	casa:SetAttribute("Lista", true)
+	return casa
+end
+
 -- Reproduce en tiempo real en este cliente. Devuelve una función para cortarlo antes.
 function Efecto.reproducir(D, op)
 	op = op or {}
+	-- Espera a que el servidor acabe y a que las mallas estén en este dispositivo; sin ellas el efecto pierde su aspecto.
+	if not op.mallas and not Efecto.cargar(D) then warn("[Efecto] Falta llamar a Efecto.preparar(Datos, Mallas) en el servidor: se verán piezas simples.") end
 	local e = Efecto.crear(D, op)
 	local cam = workspace.CurrentCamera
 	local usa = op.camara ~= false
 	local tipo, fov = cam.CameraType, cam.FieldOfView
-	local ocultos, t0, con, marcas = {}, os.clock(), nil, {}
+	local ocultos, con, marcas = {}, nil, {}
+	-- El reloj avanza con el tiempo de cada fotograma y con tope. Un tirón al cargar no se come el principio ni salta golpes.
+	local real, antes, calienta = 0, nil, 4
 	for id in D.actores do
 		if op[id] then
 			for _, d in op[id]:GetDescendants() do
 				if d:IsA("BasePart") or d:IsA("Decal") then ocultos[d] = d.Transparency; d.Transparency = 1 end
+			end
+		end
+	end
+	if op.ocultarJugadores then -- quien no actúa se aparta de la vista, solo en este cliente
+		for _, j in Players:GetPlayers() do
+			for _, d in j.Character and j.Character:GetDescendants() or {} do
+				if (d:IsA("BasePart") or d:IsA("Decal")) and not ocultos[d] then ocultos[d] = d.Transparency; d.Transparency = 1 end
 			end
 		end
 	end
@@ -1369,7 +1733,10 @@ function Efecto.reproducir(D, op)
 		if op.alMarcar then op.alMarcar("fin") end
 	end
 	con = RunService.PreRender:Connect(function()
-		local real = os.clock() - t0
+		local ahora = os.clock()
+		if calienta > 0 then calienta -= 1 -- primeros fotogramas: se dibuja la escena parada mientras cargan mallas y partículas
+		elseif antes then real += math.min(ahora - antes, 0.1) end
+		antes = ahora
 		if real >= e.duracion then fin(); return end
 		local t = Efecto.reloj(D, real)
 		local ok, cf, f = pcall(e.paso, t)

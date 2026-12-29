@@ -3,7 +3,7 @@ import math, os, random
 import bpy, bmesh
 import numpy as np
 from mathutils import Matrix, Vector, Quaternion, noise
-import detalle
+import detalle, personajes
 
 rad = math.radians
 suave = lambda x: (lambda c: c * c * (3 - 2 * c))(min(1.0, max(0.0, x)))
@@ -233,9 +233,20 @@ def canal(ts, xs, t, lim, g=.5):
 RETRASO = dict(pos=0, giro=0, incl=0, bd=0, pi=.02, pd=.03, bi=.06, cab=.07)  # acción solapada: no todo se mueve a la vez
 
 
+def plano_de(claves, t):
+    """Claves del plano en curso. Una pose con "corte" empieza de cero: el personaje salta de sitio sin arrastre ni rebote."""
+    a = 0; b = len(claves)
+    for i, c in enumerate(claves):
+        if i and c[1].get("corte"):
+            if t >= c[0]: a = i
+            else: b = i; break
+    return claves[a:b] if a or b < len(claves) else claves
+
+
 def interpola_pose(claves, t, vaiven=None):
-    ts = [c[0] for c in claves]; p = {}
+    claves = plano_de(claves, t); ts = [c[0] for c in claves]; p = {}
     for k, v in claves[0][1].items():
+        if k == "corte": continue
         u = t - (0 if "cod" in claves[0][1] else RETRASO.get(k, 0)); es = k == "pos"; lim, g = (5.0, .18) if es else (300.0, .5)
         p[k] = [canal(ts, [c[1][k][e] for c in claves], u, lim, g) for e in range(len(v))] if isinstance(v, (list, tuple)) else canal(ts, [c[1][k] for c in claves], u, lim, g)
     if vaiven:  # cuerpo colgado: péndulo en cadena sujeto por la cabeza
@@ -296,9 +307,11 @@ GRIS = (.30, .31, .34)
 def _accesorio(f, t):
     """Formas sencillas para ropa y armadura: caja, cono, aro, media (luna) y tela."""
     bm = bmesh.new()
+    if f == "bulto": bm.free(); return detalle.bloque(t, 10, 4.2)
     if f == "caja": bm.free(); return detalle.placa(t) if min(t) > .22 else detalle.correa(t)
     if f[:5] == "puno_": bm.free(); return detalle.puno(f[-1], t[0])
     if f == "bota": bm.free(); return detalle.bota()
+    if f in personajes.FORMAS: bm.free(); return personajes.FORMAS[f](t)
     if f == "cono": bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=t[0], radius2=t[1], depth=t[2])
     elif f in ("aro", "luna"):
         n, m = 40, 8; giro = math.tau if f == "aro" else math.pi * 1.15; V = []
@@ -314,7 +327,7 @@ class Tela:
     """Bufanda o faldón: cadena que sigue al cuerpo con retraso, calculada desde el pasado reciente (sin simulación)."""
     def __init__(s, X, A, m, pos, ancho, largo, color, cae=.5): s.X, s.A, s.m, s.p, s.w, s.L, s.c = X, A, m, Vector(pos), ancho, largo, cae; me = bpy.data.meshes.new("tela"); n = 14; me.from_pydata([(0, 0, 0)] * (n * 3), [], [(i * 3 + j, i * 3 + 3 + j, i * 3 + 4 + j, i * 3 + 1 + j) for i in range(n - 1) for j in range(2)]); me.shade_smooth(); s.me = me; s.n = n; s.o = objeto("tela", me, X.mat_tela); s.o.color = (*color, 0)
     def poner(s, t):
-        A = s.A; P = [marcos(A.pose(t - .035 * i), t - .035 * i, A.fase)[s.m] @ s.p for i in range(s.n)]; M = marcos(A.pose(t), t, A.fase)["torso"].to_3x3(); atr = M @ Vector((-1, 0, 0)); la = M @ Vector((0, 1, 0)); C = [P[0]]; paso = s.L / (s.n - 1)
+        A = s.A; T0 = plano_de(A.poses, t)[0][0]; P = [marcos(A.pose(max(T0, t - .035 * i)), max(T0, t - .035 * i), A.fase)[s.m] @ s.p for i in range(s.n)]; M = marcos(A.pose(t), t, A.fase)["torso"].to_3x3(); atr = M @ Vector((-1, 0, 0)); la = M @ Vector((0, 1, 0)); C = [P[0]]; paso = s.L / (s.n - 1)
         for i in range(1, s.n): u = i / s.n; d = (P[i] - C[-1]) * 1.6 + atr * .42 + Vector((0, 0, -s.c * (.25 + u))) + Vector((0, .22 * math.sin(t * 7 - i * .7), .20 * math.sin(t * 9 - i * .8 + 1))) * u; q = C[-1] + d.normalized() * paso; q.z = max(.06, q.z); C.append(q)
         V = [c + la * s.w * (j - 1) * (1 - .35 * i / s.n) + Vector((0, 0, .06 * math.sin(i + j * 2 + t * 6))) for i, c in enumerate(C) for j in range(3)]; s.me.vertices.foreach_set("co", np.array(V, np.float32).reshape(-1)); s.me.update()
 
@@ -341,7 +354,7 @@ class Actor:
             if s.art: m = {"bi": "abi", "bd": "abd", "pi": "ppi", "pd": "ppd"}.get(m, m) if pos[2] < -.05 and m[0] != "a" and m[:2] != "pp" else "cadera" if m == "torso" and pos[2] < -.5 else m
             if f != "tela": s.lista.append((m, f, pos, tam, giro, col, luz))
             if f == "tela": s.telas.append(Tela(X, s, m if m in s.obj else "torso", pos, tam[0], tam[1], col, tam[2])); continue
-            o = de_bmesh(f"{id}_{f}", _accesorio(f, tam), X.mat_cuerpo); o.color = (*col, luz); o.pass_index = 45 if f[:4] in ("puno", "bota") else 0 if f == "caja" and min(tam) <= .22 else 80; s.piezas.append((o, m, Matrix.Translation(pos) @ Matrix.Rotation(rad(giro[2]), 4, "Z") @ Matrix.Rotation(rad(giro[1]), 4, "Y") @ Matrix.Rotation(rad(giro[0]), 4, "X")))
+            o = de_bmesh(f"{id}_{f}", _accesorio(f, tam), X.mat_cuerpo); o.color = (*col, luz); o.pass_index = 45 if f[:4] in ("puno", "bota") else 0 if f == "bulto" or f == "caja" and min(tam) <= .22 else 80; s.piezas.append((o, m, Matrix.Translation(pos) @ Matrix.Rotation(rad(giro[2]), 4, "Z") @ Matrix.Rotation(rad(giro[1]), 4, "Y") @ Matrix.Rotation(rad(giro[0]), 4, "X")))
             if X.anime and not luz: contorno(o, X, .035)
         s.arma = de_bmesh(f"{id}_filo", _filo_bm(), X.mat_filo) if arma is True else None; s.armas = []
         if isinstance(arma, str):
@@ -895,18 +908,18 @@ class Cristales:
 
 
 class Escombros:
-    def __init__(s, X, t, pos, n, vel, tam=1.0, **_):
-        g = random.Random(X.e["semilla"] + n); s.t = t; s.q = []
+    def __init__(s, X, t, pos, n, vel, tam=1.0, color=(.085, .084, .088), fin=1e9, **_):
+        g = random.Random(X.e["semilla"] + n); s.t = t; s.fin = fin; s.q = []; mat = X._tex.setdefault("piedra", material_anime("piedra", (1, 1, 1)) if X.anime else X.mat_roca) if color[0] > .1 else X.mat_roca
         for i in range(n):
             z = tam * g.uniform(.09, .34) * (1.9 if g.random() < .12 else 1)
             bm = detalle.piedra(z * .62, i + n, 3 if z > .5 else 2)
             a = g.uniform(0, math.tau); r = g.uniform(.4, 2.6)
-            oz = de_bmesh(f"escombro{i}", bm, X.mat_roca); oz.color = (*[x * g.uniform(.7, 1.5) for x in (.085, .084, .088)], 0)
+            oz = de_bmesh(f"escombro{i}", bm, mat); k = g.uniform(.7, 1.5) if color[0] < .1 else g.uniform(.6, 1.1); oz.color = (*[x * k for x in color], 0)
             s.q.append((oz, Vector(pos) + Vector((math.cos(a) * r, math.sin(a) * r, 0)), Vector((math.cos(a), math.sin(a), g.uniform(.7, 2.2))).normalized() * vel * g.uniform(.35, 1), Vector((g.gauss(0, 1), g.gauss(0, 1), g.gauss(0, 1))).normalized(), g.uniform(4, 14), z))
     def poner(s, t):
         for o, p, v, e, w, z in s.q:
-            u = t - s.t; o.hide_render = u <= 0
-            if u <= 0: continue
+            u = t - s.t; o.hide_render = u <= 0 or t > s.fin
+            if o.hide_render: continue
             tv = 2 * v.z / 28; q = min(u, tv); x = p + Vector((v.x, v.y, 0)) * (q + .22 * (1 - math.exp(-6 * max(0, u - tv)))); x.z = max(z * .22, v.z * q - 14 * q * q)
             o.matrix_world = Matrix.Translation(x) @ Matrix.Rotation(w * (q + .1 * (1 - math.exp(-6 * max(0, u - tv)))), 4, e)
 
@@ -979,11 +992,11 @@ class Rastro:
 
 class Humo:
     """Polvareda: nubes que salen rasas, frenan, suben y se deshacen."""
-    def __init__(s, X, t, pos, n=46, radio=9, color=(.42, .36, .33), dura=2.6, **_): s.X, s.t, s.p, s.R, s.d, s.col = X, t, np.array(pos, float), radio, dura, np.array(color); s.c = Carteles(X, f"humo{t}", "bruma", n, 0); g = s.c.g; s.c.o.data.materials[0] = _humo_mat(X); s.a, s.r, s.f, s.e = g.uniform(0, 6.28, n), g.uniform(.25, 1, n) ** .7, g.uniform(0, 1, n), g.uniform(1.4, 3.4, n)
+    def __init__(s, X, t, pos, n=46, radio=9, color=(.42, .36, .33), dura=2.6, denso=1.0, **_): s.de = denso; s.X, s.t, s.p, s.R, s.d, s.col = X, t, np.array(pos, float), radio, dura, np.array(color); s.c = Carteles(X, f"humo{t}", "bruma", n, 0); g = s.c.g; s.c.o.data.materials[0] = _humo_mat(X); s.a, s.r, s.f, s.e = g.uniform(0, 6.28, n), g.uniform(.25, 1, n) ** .7, g.uniform(0, 1, n), g.uniform(1.4, 3.4, n)
     def poner(s, t):
         u = (t - s.t) / s.d
         if not 0 < u < 1: s.c.o.hide_render = True; return
-        k = 1 - math.exp(-5.5 * u); R = s.R * s.r * k; e = s.e * (.35 + 1.0 * k) * s.R / 9; p = np.stack([np.cos(s.a) * R, np.sin(s.a) * R, e * .55 + s.f * 3.2 * u * s.R / 9], -1) + s.p; s.c.poner(p, e, s.col * (.75 + .5 * s.f)[:, None], np.clip(u * 14, 0, 1) * (1 - u) ** 2.4 * (.34 + .26 * s.f), s.a + u * (s.f - .5) * 2)
+        k = 1 - math.exp(-5.5 * u); R = s.R * s.r * k; e = s.e * (.35 + 1.0 * k) * s.R / 9; p = np.stack([np.cos(s.a) * R, np.sin(s.a) * R, e * .55 + s.f * 3.2 * u * s.R / 9], -1) + s.p; s.c.poner(p, e, s.col * (.75 + .5 * s.f)[:, None], np.clip(u * 14, 0, 1) * (1 - u) ** (2.4 / max(1, s.de)) * (.34 + .26 * s.f) * s.de, s.a + u * (s.f - .5) * 2)
 
 
 def _humo_mat(X):
@@ -1139,6 +1152,8 @@ class Mundo:
 CAPAS = dict(cristales=Cristales, rastro=Rastro, niebla=Niebla, caen=Caen, escudo=Escudo, imagen=Imagen, estela=Estela, humo=Humo, lineas=EnPantalla, marco=lambda X, **k: EnPantalla(X, clase="marco", **k), sello=Sello, remolino=Remolino, cintas=Cintas, glifos=Glifos, destellos4=Destellos4, copos=Copos, chispas=Chispas, polvo=Polvo, absorber=Absorber, onda=Onda, columna=Columna, haz=Haz, aura=Aura, rayos=Rayos, tajo=Tajo, esfera=Esfera,
              escombros=Escombros, levitar=Levitar, suelo_roto=SueloRoto, destello=Destello, foco=Foco, fondo=Fondo, mundo=Mundo)
 
+import decorado; CAPAS.update(decorado.CAPAS)
+
 
 class Vista:
     """La misma escena vista con otra paleta."""
@@ -1211,9 +1226,9 @@ class Escena:
         for i in range(q.get("rocas", 0)):
             a = g.uniform(0, math.pi); d = g.uniform(34, 170); h = g.uniform(6, 30) * (.5 + d / 120); w = h * g.uniform(.20, .40); pon(mal[i % 7], math.cos(a) * d * 1.25, 14 + math.sin(a) * d, -.6, (w, w * g.uniform(.8, 1.1), h / 3.2), mezcla([c * g.uniform(.8, 1.2) for c in ro], ho, min(1, d / 190) * .66), g.uniform(0, 6))
             for _ in range(3): b = g.uniform(0, 6.28); e = w * g.uniform(.25, .6); pon(mal[g.randrange(7)], math.cos(a) * d * 1.25 + math.cos(b) * w * 1.7, 14 + math.sin(a) * d + math.sin(b) * w * 1.5, -.4, (e, e, e * g.uniform(.25, .5)), mezcla([c * g.uniform(.8, 1.2) for c in ro], ho, min(1, d / 190) * .66), b)
-        for R, h, k in ((235, 46, .74), (262, 74, .86)): o = de_bmesh("cordillera", detalle.cordillera(R, h, R * .1), m, liso=True, sombra=False); o.color = (*mezcla(ro, mezcla(ho, ce, .18), k), 0)
+        for R, h, k in ((235, 46, .74), (262, 74, .86)) if q.get("cordillera", True) else (): o = de_bmesh("cordillera", detalle.cordillera(R, h, R * .1), m, liso=True, sombra=False); o.color = (*mezcla(ro, mezcla(ho, ce, .18), k), 0)
         ca = [de_bmesh(f"canto{k}", detalle.piedra(.5, 40 + k, 2), m).data for k in range(5)]; [bpy.data.objects.remove(o) for o in [o for o in bpy.data.objects if o.name.startswith("canto")]]
-        for _ in range(420):  # cantos: muchos y pequeños cerca, pocos y grandes lejos; el centro queda libre para pelear
+        for _ in range(q.get("cantos", 420)):  # cantos: muchos y pequeños cerca, pocos y grandes lejos; el centro queda libre para pelear
             x, y = g.gauss(0, 20), g.uniform(-9, 46); e = g.uniform(.05, .22) * (1 + 5 * (g.random() < .06))
             if e > .3 and abs(y) < 7: continue
             pon(ca[g.randrange(5)], x, y, e * .12, (e, e, e * .8), [c * g.uniform(.7, 1.3) for c in ro], g.uniform(0, 6))

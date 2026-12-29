@@ -48,6 +48,8 @@ def revelar(x, t):
         u = (t - q.t) / q.d
         if not 0 <= u < 1: continue
         if q.clase == "marco": marco = q; continue
+        if q.clase == "sol":  # haces de sol en diagonal: entran por arriba a la izquierda y respiran despacio
+            Y, X = np.mgrid[0:H, 0:W].astype(np.float32); X, Y = X / W, Y / H; g = X * .80 - Y * .52; b = sum(a * np.exp(-((g - c - .012 * math.sin(t * .7 + i)) / an) ** 2) * (.75 + .25 * math.sin(t * 1.3 + i * 2)) for i, (c, an, a) in enumerate(((.02, .020, .8), (.10, .050, .5), (.21, .012, .7), (.30, .035, .55), (.47, .016, .4), (.62, .045, .3)))); fin += (b * np.clip(1.1 - Y * .95 - X * .25, 0, 1) * .34 * q.f)[..., None] * np.array((1, .93, .66), np.float32); continue
         c = world_to_camera_view(E.sc, E.cam, Vector(q.pos)); Y, X = np.mgrid[0:H, 0:W].astype(np.float32); X, Y = (X / W - c.x) * W / H, Y / H - 1 + c.y; ra = np.hypot(X, Y); an = (np.arctan2(Y, X) / (2 * np.pi) + .5) * 150; g = np.random.default_rng(int(t * 24) + 9); k = g.uniform(0, 1, 151) ** 3; ini = g.uniform(.34, .75, 151); i = np.clip(an.astype(int), 0, 150); w = np.clip(1 - np.abs(an - i - .5) * 2.6, 0, 1); fin += (w * k[i] * np.clip((ra - ini[i]) * 2.4, 0, 1) * q.f * (1 - u) * .9)[..., None] * np.array(motor.mezcla(q.P["brillo"], (1, 1, 1), .75), np.float32)
     y = etalonar(fin, t, d)
     if marco:  # un instante en dos tintas: el golpe se queda grabado

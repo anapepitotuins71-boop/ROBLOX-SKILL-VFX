@@ -6,7 +6,7 @@ Skill para Claude Code, Codex y Antigravity que crea efectos y peleas para Roblo
 
 ## Qué hace
 
-- **Peleas de estilo anime** con cuerpos articulados: impulso, contacto exacto, reacción y planos cortos.
+- **Peleas de estilo anime** con personajes R6: impulso, contacto exacto, reacción y planos cortos.
 - **Efectos**: ejecuciones, impactos, transformaciones, haces, tajos, círculos mágicos, escudos y cristales.
 - **Siete estilos**: `anime`, `manga`, `comic`, `tinta`, `acuarela`, `neon` y `retro`.
 - **Sonido propio**, sintetizado y medido, con cada golpe en su fotograma.

@@ -1411,7 +1411,7 @@ function Efecto.crear(D, op)
 			local r = math.max(0.01, c.radio * rebote((t - a) / 0.5) * (1 + 0.008 * math.sin(t * 6)))
 			local dy = mallaLista and r / 2 or 0
 			domo.CFrame, domo.Size = base * CF(0, dy, 0), V3(2 * r, mallaLista and r or 2 * r, 2 * r)
-			domo.Transparency = 1 - 0.30 * ventana(t, a, b, 0.2, 0.3)
+			domo.Transparency = 1 - 0.30 * (c.opacidad or 1) * ventana(t, a, b, 0.2, 0.3)
 			borde.Size, borde.Transparency = V3(2 * r, 0.08, 2 * r), vivo and 0.5 or 1
 			for _, onda in ondas do
 				local u = t - onda.t

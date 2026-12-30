@@ -1,6 +1,6 @@
 ---
 name: roblox-vfx-creator
-description: Crea efectos visuales y ejecuciones cinematográficas para Roblox usando solo Blender (gratis, sin servicios de pago), con acabado profesional aunque el prompt sea pobre, y también replica un efecto a partir de un vídeo o una imagen de referencia. Úsala siempre que se pida un VFX, efecto, habilidad, ataque, finisher, ejecución, KO, aura, transformación, explosión, haz, rayo, tajo, impacto, magia o cinemática de Roblox, o "hazlo como en este vídeo", aunque no se diga la palabra VFX. Todo se hace en Blender y sale siempre jugable en Roblox: geometría, animación, cámara, luz y personajes en R6, en una place lista para darle a Play.
+description: Crea efectos visuales y ejecuciones cinematográficas para Roblox usando solo Blender (gratis, sin servicios de pago), con acabado profesional aunque el prompt sea pobre, y también replica un efecto a partir de un vídeo o una imagen de referencia. Úsala siempre que se pida un VFX, efecto, habilidad, ataque, finisher, ejecución, KO, aura, transformación, explosión, haz, rayo, tajo, impacto, magia o cinemática de Roblox, o "hazlo como en este vídeo", aunque no se diga la palabra VFX. Si el encargo es pobre, pregunta el diseño (R6 o R15, estilo, tipo de momento y uso) y enseña una demo antes del final. Todo se hace en Blender y sale siempre jugable en Roblox: geometría, animación, cámara, luz y personajes en R6 o R15, en una place lista para darle a Play.
 ---
 
 # Creador de VFX para Roblox (solo Blender)
@@ -22,9 +22,9 @@ La persona quiere **verlo y jugarlo en Roblox**. Un vídeo o una lámina de Blen
 
 Si algo se ve en Blender y no en Roblox, no está terminado. Si Studio no está conectado, dilo: «falta verlo en Roblox».
 
-## Personajes en R6
+## Personajes: R6 o R15
 
-El cuerpo de serie es **R6** (seis bloques) en Blender y en Roblox. `"cuerpo": "articulado"` da codos y rodillas, que en Roblox es R15: úsalo solo si lo piden. Los personajes se describen en una ficha (`references/personajes.md`) y se ponen con `"personajes": {"jara": "ficha.json"}`. Revísalos con la receta `ficha` antes de animarlos. Hay cuatro hechos en `personajes/`: `gris_claro`, `gris_medio`, `nara` y `tizon`.
+Pregunta cuál usa su juego. El de serie es **R6** (seis bloques); **R15** es `"cuerpo": "articulado"`, con codos y rodillas, en Blender y en Roblox. Si no lo dicen y no hay que preguntar, usa R6. Los personajes se describen en una ficha (`references/personajes.md`) y se ponen con `"personajes": {"jara": "ficha.json"}`. Revísalos con la receta `ficha` antes de animarlos. Hay cuatro hechos en `personajes/`: `gris_claro`, `gris_medio`, `nara` y `tizon`.
 
 ## Reglas para no perder calidad, uses el agente que uses
 
@@ -35,9 +35,20 @@ Valen igual para Claude, Codex y Antigravity:
 - **Si tu zona protegida bloquea Blender** (en Codex sale «Sistema de ficheros de sólo lectura» u `open(O_TMPFILE)`), pide permiso para ejecutar ese comando fuera de ella. No sigas sin render.
 - Haz como mínimo dos vueltas de mirar y corregir, y enseña los renders.
 
-## 1. Dirigir: convertir un prompt pobre en un guion
+## 0. Encargo pobre: preguntar, demo y final
 
-Quien pide «hazme un ataque guapo» espera que decidas tú. No devuelvas preguntas de estilo: decide, hazlo y di en una línea qué elegiste.
+Lee `references/preguntas.md`.
+
+1. **Ronda 1:** pregunta R6 o R15, el estilo, el tipo de momento y el uso en el juego. Solo lo que no hayan dicho.
+2. **Demo, sin pedir permiso:** di «Ok, te haré la demo y dime qué cambios quieres. Es una demo básica, no es el original» y hazla en el mismo turno.
+3. **Ronda 2:** recoge los cambios y ofrece afinar color, fondo, fuerza, cámara y lo demás.
+4. **Final:** cuando le guste, constrúyelo y entrega la place.
+
+Si dicen «decide tú» o «hazlo ya», no preguntes: decide y constrúyelo.
+
+## 1. Dirigir: del encargo al guion
+
+Con las respuestas (o con «decide tú»), elige y di en una línea qué elegiste.
 
 | Si suena a… | receta |
 |---|---|
@@ -47,6 +58,10 @@ Quien pide «hazme un ataque guapo» espera que decidas tú. No devuelvas pregun
 | haz, láser, rayo de energía, disparo, proyectil, bola de energía | `haz` |
 | espada, katana, corte, dash, ninja, garra | `tajo` |
 | círculo mágico, invocar, portal, ritual, hechizo, sello | `invocacion` |
+| curar, sanar, revivir, recuperar vida, bendición | `curacion` |
+| escudo, barrera, bloquear, defensa, cúpula | `escudo` |
+| teletransporte, parpadeo, desaparecer, salto instantáneo | `teletransporte` |
+| tormenta, lluvia de rayos, juicio del cielo, ataque de área | `tormenta` |
 | pelea, anime, duelo, dos rivales, combate aéreo | `duelo_salar` (puños, atardecer), `duelo_marea` (noche, en el aire) o `duelo_geoda` (armas pesadas y cristales) |
 | escena sin personajes, ruinas, ritual del lugar | `brasero` |
 | pelea larga, ciudad, edificios que caen, montaña, mucha destrucción | `monte_partido` (23 s, de noche) |

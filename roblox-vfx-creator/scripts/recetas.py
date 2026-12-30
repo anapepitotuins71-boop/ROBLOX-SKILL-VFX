@@ -467,8 +467,113 @@ def invocacion(p, final):
         sacudidas=[[1.15, .25, .4], [F, .7, .8]], pausas=[[F + .03, .10]])
 
 
+def curacion(p, final):
+    """Recibe la energía agachado y se levanta curado: sello en el suelo, cintas que suben y luz suave."""
+    T = 2.6
+    return dict(duracion=7.0, actores=[dict(id="atacante", poses=[
+        [0, _pose("quieto")], [.5, _pose("quieto")], [1.2, _pose("rodilla", cab=[18, 0])], [2.3, _pose("rodilla", cab=[22, 0])],
+        [T + .5, _pose("quieto", pos=(0, 0, 3.5), bi=[8, 48], bd=[8, 48], cab=[-24, 0])], [4.8, _pose("flotar", pos=(0, 0, 4.2), cab=[-18, 0])], [6.2, _pose("quieto")]])],
+        capas=[
+            dict(tipo="polvo", t=[0, 7], n=90),
+            dict(tipo="sello", t=[.6, 5.8], pos=(0, 0, .12), radio=4.4, suelo=True),
+            dict(tipo="remolino", t=[1.0, 5.4], pos=(0, 0, .05), radio=4.0),
+            dict(tipo="absorber", t=[.8, 2.4], pos=(0, 0, 2.4), n=320),
+            dict(tipo="cintas", t=[1.8, 5.6], pos=(0, 0, 0), radio=3.0, n=3, alto=4.6),
+            dict(tipo="destello", t=T, pos=(0, -1.2, 3), fuerza=.55, dura=1.0),
+            dict(tipo="columna", t=[T, T + 2.2], pos=(0, .9, 0), radio=1.0, alto=16),
+            dict(tipo="onda", t=T, pos=(0, 0, .15), radio=12, dura=1.2),
+            dict(tipo="destellos4", t=[T, 6.0], pos=(0, -.4, 3.6), radio=2.6, n=26, cintas=3, alto=3.6, orbita=2.8),
+            dict(tipo="copos", t=[1.4, 5.8], pos=(0, 0, .3), n=900, radio=3.2, sube=2.0),
+            dict(tipo="foco", t=[.8, 6.2], pos=(0, -2.0, 3.2), fuerza=1.1),
+            dict(tipo="fondo", clase=final, t=[T, T + 2]), dict(tipo="mundo", t=[.6, 2.0])],
+        camara=[[0, (4.5, -12.5, 2.6), (0, 0, 2.7), 40, "corte"], [2.4, (2.4, -10.5, 2.0), (0, 0, 2.6), 40, ""],
+                [4.2, (-2.0, -14.0, 2.8), (0, 0, 4.0), 44, ""], [7.0, (-4.5, -15.0, 3.0), (0, 0, 3.6), 42, ""]],
+        sacudidas=[[T, .12, .5]], pausas=[])
+
+
+def escudo(p, final):
+    """Levanta una cúpula, aguanta tres disparos y la revienta hacia fuera."""
+    T = 4.7; R = 6.0; H = ((2.0, 0), (2.9, 24), (3.6, -20))
+    pt = lambda g: (math.cos(math.radians(g)) * R * .86, math.sin(math.radians(g)) * R * .86, R * .5)
+    capas = [dict(tipo="polvo", t=[0, 7.2], n=90), dict(tipo="absorber", t=[.4, 1.0], pos=(0, 0, 3), n=220),
+             dict(tipo="escudo", t=[1.0, T + .12], pos=(0, 0, 0), radio=R, opacidad=.45, golpes=[list(h) for h in H]),
+             dict(tipo="onda", t=1.0, pos=(0, 0, .15), radio=8, dura=.6),
+             dict(tipo="foco", t=[1.0, 5.6], pos=(0, -2.4, 3.2), fuerza=1.0)]
+    for i, (s, g) in enumerate(H):
+        x, y, z = pt(g)
+        capas += [dict(tipo="haz", t=[s - .36, s + .12], pos=(x + 18, y * 1.6, z), radio=.34, largo=[[s - .36, 1], [s, 18]], sentido=-1),
+                  dict(tipo="chispas", t=s, pos=(x, y, z), n=110, vel=13, vida=.7)]
+    capas += [dict(tipo="destello", t=H[0][0], pos=pt(H[0][1]), fuerza=.7, dura=.6),
+              dict(tipo="destello", t=T, pos=(0, -1.4, 3.4), fuerza=1.5, dura=1.0),
+              dict(tipo="onda", t=T, pos=(0, 0, .15), radio=24, dura=1.1), dict(tipo="onda", t=T + .06, pos=(0, 0, 3), radio=12, dura=.7, vertical="frente"),
+              dict(tipo="chispas", t=T, pos=(0, 0, 3), n=420, vel=22, vida=1.2), dict(tipo="escombros", t=T, pos=(0, 0, 0), n=26, vel=12),
+              dict(tipo="fondo", clase=final, t=[1.4, 3.4]), dict(tipo="mundo", t=[.5, 1.4])]
+    return dict(duracion=7.2, actores=[dict(id="atacante", poses=[
+        [0, _pose("quieto")], [.55, _pose("agachado", incl=18, pos=(0, 0, 2.6))], [1.0, _pose("bloqueo")], [1.95, _pose("bloqueo")],
+        [2.08, _pose("bloqueo", pos=(-.3, 0, 2.55), incl=-4)], [2.6, _pose("bloqueo")], [2.98, _pose("bloqueo", pos=(-.3, 0, 2.55), incl=-4)],
+        [3.4, _pose("bloqueo")], [3.68, _pose("bloqueo", pos=(-.4, 0, 2.5), incl=-6)], [4.45, _pose("cargar", pos=(0, 0, 2.5), incl=16)],
+        [T, _pose("gritar")], [5.7, _pose("gritar")], [6.6, _pose("quieto")]])],
+        capas=capas,
+        camara=[[0, (-3.0, -13, 2.6), (0, 0, 2.8), 40, "corte"], [1.2, (-7.0, -17, 4.0), (1.5, 0, 2.8), 46, ""],
+                [3.9, (-4.0, -18, 3.6), (2.0, 0, 2.8), 46, ""], [T + .4, (1.0, -22, 3.2), (0, 0, 3.6), 50, ""], [7.2, (3.0, -17, 3.0), (0, 0, 3.2), 44, ""]],
+        sacudidas=[[s, .28, .35] for s, _ in H] + [[T, .75, .8]], pausas=[[T + .02, .07]])
+
+
+def teletransporte(p, final):
+    """Desaparece en un fogonazo, reaparece lejos y vuelve al centro: estela, rayos y restos donde estaba."""
+    A, B = 1.6, 3.6
+    P0, P1, P2 = (-7, 0, 2.1), (7, 0, 2.1), (0, 0, 2.1)
+    capas = [dict(tipo="polvo", t=[0, 6.6], n=90), dict(tipo="mundo", t=[.5, 1.5]), dict(tipo="fondo", clase=final, t=[1.6, 3.8]),
+             dict(tipo="absorber", t=[.6, A], pos=(-7, 0, 2.6), n=300), dict(tipo="foco", t=[.8, 5.6], pos=(0, -3.0, 3.2), fuerza=1.3)]
+    for s, a, b, fuerza in ((A, P0, P1, .9), (B, P1, P2, 1.2)):
+        capas += [dict(tipo="estela", t=[s - .04, s + .34], sigue="atacante", n=6),
+                  dict(tipo="destello", t=s, pos=(a[0], -.6, 3), fuerza=fuerza * .6, dura=.6),
+                  dict(tipo="onda", t=s, pos=(a[0], 0, 3), radio=4.5, dura=.5, vertical="frente"),
+                  dict(tipo="copos", t=[s, s + .9], pos=(a[0], 0, 1.0), n=600, radio=1.8, sube=2.4),
+                  dict(tipo="rayos", t=[s, s + .7], pos=(a[0], 0, 3), n=5, largo=4),
+                  dict(tipo="onda", t=s + .12, pos=(b[0], 0, .15), radio=11, dura=.8),
+                  dict(tipo="chispas", t=s + .12, pos=(b[0], 0, 1.6), n=220, vel=17, vida=.8),
+                  dict(tipo="rayos", t=[s + .12, s + .9], pos=(b[0], 0, 2.4), n=6, largo=5),
+                  dict(tipo="suelo_roto", t=s + .12, pos=(b[0], 0, 0), radio=4.5, fin=s + 2.4)]
+    return dict(duracion=6.6, actores=[dict(id="atacante", poses=[
+        [0, _pose("quieto", pos=(-7, 0, 3))], [.5, _pose("quieto", pos=(-7, 0, 3))], [1.1, _pose("agachado", pos=P0)], [A, _pose("agachado", pos=P0, incl=46)],
+        [A + .12, _pose("golpe", pos=(7, 0, 1.75))], [2.4, _pose("agachado", pos=P1)], [3.0, _pose("cargar", pos=(7, 0, 2.7), giro=180)], [B, _pose("agachado", pos=P1, giro=180)],
+        [B + .12, _pose("golpe", pos=(0, 0, 1.75), giro=180)], [4.5, _pose("agachado", pos=P2, giro=180)], [5.4, _pose("quieto", giro=-90)]])],
+        capas=capas,
+        camara=[[0, (-7.5, -12, 2.6), (-6.5, 0, 2.8), 40, "corte"], [1.45, (-6.0, -12.5, 2.4), (-5.5, 0, 2.7), 40, ""],
+                [A + .1, (0, -22, 4.0), (0, 0, 2.8), 46, ""], [B + .4, (1.0, -19, 3.4), (.5, 0, 2.8), 44, ""], [6.6, (2.5, -13, 2.8), (0, 0, 2.8), 40, ""]],
+        sacudidas=[[A + .12, .35, .4], [B + .12, .55, .6]], pausas=[[B + .14, .06]])
+
+
+def tormenta(p, final):
+    """Alza el brazo, se abre un sello en el cielo y caen rayos sobre la zona hasta el golpe grande."""
+    T = 4.8
+    capas = [dict(tipo="polvo", t=[0, 7.6], n=110), dict(tipo="mundo", t=[.6, 1.8]),
+             dict(tipo="absorber", t=[.5, 1.4], pos=(-5.5, 0, 5.0), n=260),
+             dict(tipo="sello", t=[1.0, T + .6], pos=(5, 0, 15), radio=8, suelo=True),
+             dict(tipo="rayos", t=[1.2, T], pos=(-5.6, -.4, 5.4), n=4, largo=2.4),
+             dict(tipo="foco", t=[1.6, 6.8], pos=(4, -3.0, 4), fuerza=1.3)]
+    for s, x, y in ((2.0, 2.0, 1.0), (2.55, 8.0, -1.5), (3.05, 4.5, 3.0), (3.5, 10.0, 1.5), (3.9, 2.8, -2.0)):
+        capas += [dict(tipo="columna", t=[s, s + .42], pos=(x, y, 0), radio=.62, alto=15),
+                  dict(tipo="onda", t=s, pos=(x, y, .15), radio=6, dura=.6), dict(tipo="chispas", t=s, pos=(x, y, .4), n=110, vel=12, vida=.6),
+                  dict(tipo="rayos", t=[s, s + .5], pos=(x, y, 1.0), n=4, largo=3.5), dict(tipo="suelo_roto", t=s, pos=(x, y, 0), radio=3.2, fin=6.8)]
+    capas += [dict(tipo="destello", t=2.0, pos=(2, 1, .5), fuerza=.6, dura=.6),
+              dict(tipo="destello", t=T, pos=(5.5, 0, 1.0), fuerza=1.7, dura=1.1),
+              dict(tipo="columna", t=[T, T + 1.2], pos=(5.5, 0, 0), radio=2.0, alto=30), dict(tipo="onda", t=T, pos=(5.5, 0, .15), radio=24, dura=1.1),
+              dict(tipo="suelo_roto", t=T, pos=(5.5, 0, 0), radio=10, fin=7.2), dict(tipo="escombros", t=T, pos=(5.5, 0, 0), n=56, vel=15),
+              dict(tipo="chispas", t=T, pos=(5.5, 0, .5), n=420, vel=22, vida=1.3), dict(tipo="rayos", t=[T, T + 1.3], pos=(5.5, 0, 1.0), n=8, largo=8),
+              dict(tipo="fondo", clase=final, t=[1.8, 4.0])]
+    return dict(duracion=7.6, actores=[dict(id="atacante", poses=[
+        [0, _pose("quieto", pos=(-6, 0, 3))], [.5, _pose("quieto", pos=(-6, 0, 3))], [1.2, _pose("quieto", pos=(-6, 0, 3.0), bd=[168, 8], cab=[-20, 0])],
+        [4.3, _pose("quieto", pos=(-6, 0, 3.0), bd=[176, 6], cab=[-24, 0])], [T, _pose("directo", pos=(-5.6, 0, 2.6))], [5.8, _pose("directo", pos=(-5.7, 0, 2.6))], [6.8, _pose("quieto", pos=(-6, 0, 3))]])],
+        capas=capas,
+        camara=[[0, (-10, -10, 2.6), (-5.5, 0, 3.2), 40, "corte"], [1.5, (-9.0, -12, 2.4), (-3.5, 0, 4.5), 44, ""],
+                [2.0, (-3.0, -24, 4.0), (2.5, 0, 6.0), 52, "corte"], [T, (-1.0, -23, 3.4), (3.0, 0, 5.0), 52, ""], [7.6, (2.0, -20, 4.0), (2.0, 0, 3.8), 48, ""]],
+        sacudidas=[[2.0, .25, .3], [2.55, .2, .25], [3.05, .2, .25], [3.5, .25, .25], [3.9, .2, .25], [T, .85, .9]], pausas=[[T + .03, .10]])
+
+
 import pelea_patio, personajes, movimientos, escenas, monte_partido
-RECETAS = dict(monte_partido=monte_partido.monte_partido, brasero=escenas.brasero, ficha=personajes.ficha, movimiento=movimientos.movimiento, pelea_patio=pelea_patio.pelea_patio, duelo_geoda=duelo_geoda, duelo_salar=duelo_salar, duelo_marea=duelo_marea, invocacion=invocacion, ejecucion=ejecucion, impacto=impacto, transformacion=transformacion, haz=haz, tajo=tajo)
+RECETAS = dict(monte_partido=monte_partido.monte_partido, brasero=escenas.brasero, ficha=personajes.ficha, movimiento=movimientos.movimiento, pelea_patio=pelea_patio.pelea_patio, duelo_geoda=duelo_geoda, duelo_salar=duelo_salar, duelo_marea=duelo_marea, invocacion=invocacion, ejecucion=ejecucion, impacto=impacto, transformacion=transformacion, haz=haz, tajo=tajo, curacion=curacion, escudo=escudo, teletransporte=teletransporte, tormenta=tormenta)
 FINALES = ("anillado", "planeta", "luna", "eclipse", "sol", "ninguno")
 
 

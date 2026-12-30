@@ -1025,12 +1025,12 @@ class Caen:
 
 class Escudo:
     """Cúpula de hexágonos: nace del suelo, late y se enciende donde recibe golpes (lista [[t, ángulo], …])."""
-    def __init__(s, X, t, pos, radio, golpes=(), **_):
-        s.X, s.t, s.pos, s.r, s.g = X, t, Vector(pos), radio, golpes; n, m = 48, 14; V = [(math.cos(a / n * math.tau) * math.cos(e / m * math.pi / 2), math.sin(a / n * math.tau) * math.cos(e / m * math.pi / 2), math.sin(e / m * math.pi / 2)) for e in range(m + 1) for a in range(n + 1)]; F_ = [(e * (n + 1) + a, e * (n + 1) + a + 1, (e + 1) * (n + 1) + a + 1, (e + 1) * (n + 1) + a) for e in range(m) for a in range(n)]; me = bpy.data.meshes.new("escudo"); me.from_pydata(V, [], F_); me.shade_smooth(); me.uv_layers.new(name="UVMap").data.foreach_set("uv", [c for f in F_ for i in f for c in (.5 + V[i][0] * .49 * (1 - V[i][2] * .35), .5 + V[i][1] * .49 * (1 - V[i][2] * .35))]); me.color_attributes.new("col", "FLOAT_COLOR", "POINT"); s.V = np.array(V); s.me = me; s.o = objeto("escudo", me, material_textura(X, "escudo", 3.0, True), sombra=False)
+    def __init__(s, X, t, pos, radio, golpes=(), opacidad=1.0, **_):
+        s.X, s.t, s.pos, s.r, s.g, s.op = X, t, Vector(pos), radio, golpes, opacidad; n, m = 48, 14; V = [(math.cos(a / n * math.tau) * math.cos(e / m * math.pi / 2), math.sin(a / n * math.tau) * math.cos(e / m * math.pi / 2), math.sin(e / m * math.pi / 2)) for e in range(m + 1) for a in range(n + 1)]; F_ = [(e * (n + 1) + a, e * (n + 1) + a + 1, (e + 1) * (n + 1) + a + 1, (e + 1) * (n + 1) + a) for e in range(m) for a in range(n)]; me = bpy.data.meshes.new("escudo"); me.from_pydata(V, [], F_); me.shade_smooth(); me.uv_layers.new(name="UVMap").data.foreach_set("uv", [c for f in F_ for i in f for c in (.5 + V[i][0] * .49 * (1 - V[i][2] * .35), .5 + V[i][1] * .49 * (1 - V[i][2] * .35))]); me.color_attributes.new("col", "FLOAT_COLOR", "POINT"); s.V = np.array(V); s.me = me; s.o = objeto("escudo", me, material_textura(X, "escudo", 3.0, True), sombra=False)
     def poner(s, t):
         a, b = s.t; s.o.hide_render = not a < t < b
         if s.o.hide_render: return
-        k = rebote((t - a) / .5); s.o.matrix_world = Matrix.Translation(s.pos) @ Matrix.Scale(s.r * k * (1 + .008 * math.sin(t * 6)), 4); al = np.full(len(s.V), .30 * ventana(t, a, b, .2, .3)) + .5 * np.exp(-(s.V[:, 2] / .12) ** 2)
+        k = rebote((t - a) / .5); s.o.matrix_world = Matrix.Translation(s.pos) @ Matrix.Scale(s.r * k * (1 + .008 * math.sin(t * 6)), 4); al = np.full(len(s.V), .30 * s.op * ventana(t, a, b, .2, .3)) + .5 * np.exp(-(s.V[:, 2] / .12) ** 2)
         for q, an in s.g:
             if 0 <= t - q < .7: d = np.arccos(np.clip(s.V @ np.array([math.cos(rad(an)) * .86, math.sin(rad(an)) * .86, .5]), -1, 1)); al = al + 2.6 * np.exp(-((d - (t - q) * 2.6) / .22) ** 2) * (1 - (t - q) / .7)
         c = np.concatenate([np.broadcast_to(mezcla(s.X.P["brillo"], (1, 1, 1), .12), (len(al), 3)), al[:, None]], 1); s.me.color_attributes["col"].data.foreach_set("color", c.astype(np.float32).reshape(-1)); s.me.update()

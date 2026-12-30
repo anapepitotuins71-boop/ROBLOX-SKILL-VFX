@@ -52,7 +52,7 @@ Paleta propia, en color lineal 0-1:
 
 | `niebla` | t [a,b], n, zona [x, y], alto, densidad, color, viento | Bancos rasos que derivan; se abren junto a la cámara |
 | `caen` | t [a,b], textura, n, tam, cae, viento | Pétalos, plumas, ceniza o copos flotando |
-| `escudo` | t [a,b], pos, radio, golpes [[t, ángulo], …] | Cúpula de hexágonos que se enciende donde la golpean |
+| `escudo` | t [a,b], pos, radio, golpes [[t, ángulo], …], opacidad (1 de serie; 0.45 deja ver dentro) | Cúpula de hexágonos que se enciende donde la golpean |
 | `imagen` | t [a,b], archivo, pos, alto, brillo, entra (`rebote fundido barrido`) | Pega una imagen o un vídeo del usuario |
 
 Texturas para `caen` y para capas nuevas: `fuego plasma rayo escudo nebulosa tinta escarcha petalo pluma ceniza caustica anillo_choque bruma estrella glifos remolino`.
